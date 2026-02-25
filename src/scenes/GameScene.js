@@ -18,10 +18,14 @@ export default class GameScene extends Phaser.Scene {
         this.gameState = 'READY';
         this.hasHitBall = false;
         this.hitBallObj = null;
+        this.ballShadow = null;
+
+        // Track per-over bowler type - only changes at over boundary
+        this._currentBowlerType = Math.random() > 0.5 ? 'Fast' : 'Spin';
+        this._lastBowlerOver = -1; // Force pick on first bowl
     }
 
     create() {
-        // Set World Bounds
         this.physics.world.setBounds(0, 0, Config.world.width, Config.world.height);
 
         // Draw Field
@@ -45,10 +49,9 @@ export default class GameScene extends Phaser.Scene {
         this.add.rectangle(Config.world.centerX, Config.pitch.stumpsY, 15, 6, 0x000000);
         this.add.rectangle(Config.world.centerX, Config.pitch.spawnY + 20, 15, 6, 0x000000);
 
-        // Batsman Sprite (Using a simple pill shape)
+        // Batsman
         this.batsman = this.add.rectangle(Config.world.centerX, Config.pitch.creaseY - 15, Config.batsman.width, 30, 0x00a8ff);
         this.batsman.setDepth(5);
-        // Add a "bat" indicator
         this.bat = this.add.rectangle(Config.world.centerX, Config.pitch.creaseY, 4, 25, 0xffcc00).setOrigin(0.5, 0);
         this.bat.setDepth(6);
 
@@ -100,22 +103,30 @@ export default class GameScene extends Phaser.Scene {
         this.staminaFill.x = this.batsman.x - 20;
     }
 
+    _getBowlerType() {
+        // Only pick a new bowler type when the over has changed
+        const currentOver = this.scoreSystem.overs;
+        if (currentOver !== this._lastBowlerOver) {
+            this._currentBowlerType = Math.random() > 0.5 ? 'Fast' : 'Spin';
+            this._lastBowlerOver = currentOver;
+        }
+        return this._currentBowlerType;
+    }
+
     bowl() {
         this.gameState = 'BOWLING';
-        this.events.emit('showOverlay', '', 0); // Clear overlay
+        this.events.emit('showOverlay', '', 0);
 
         const speedBump = this.scoreSystem.overs * 15;
-        const bowlerType = Math.random() > 0.5 ? 'Fast' : 'Spin';
+        const bowlerType = this._getBowlerType();
         this.ballSystem.deliver({
             min: Config.ball.speedRange.min + speedBump,
             max: Config.ball.speedRange.max + speedBump
         }, bowlerType);
 
         this.events.emit('showOverlay', `${bowlerType} Bowler`, 800);
-
         this.hasHitBall = false;
 
-        // Reset batsman position
         this.batsman.x = Config.world.centerX;
         this.bat.x = Config.world.centerX;
         this.updateStaminaBar();
@@ -142,7 +153,6 @@ export default class GameScene extends Phaser.Scene {
         const currentStamina = this.scoreSystem.striker.stamina;
         const result = this.shotSystem.evaluateShot(ballPos, shotData, batsmanPos, currentStamina);
 
-        // Apply stamina change based on shot attempt
         this.scoreSystem.striker.stamina = Phaser.Math.Clamp(this.scoreSystem.striker.stamina + result.staminaChange, 0, 100);
         this.updateStaminaBar();
 
@@ -187,17 +197,33 @@ export default class GameScene extends Phaser.Scene {
         this.ballSystem.pitchMarker.setVisible(false);
 
         const startPos = this.ballSystem.getPostion();
-        this.hitBallObj = this.add.circle(startPos.x, startPos.y, Config.ball.radius, 0xffffff); // White ball when hit
+
+        // --- Z-Axis Setup ---
+        // The shadow sits at the ground position (actual x,y)
+        this.ballShadow = this.add.ellipse(startPos.x, startPos.y, 16, 8, 0x000000, 0.45);
+        this.ballShadow.setDepth(3);
+
+        // The visible ball is offset upward based on ballHeight
+        this.hitBallObj = this.add.circle(startPos.x, startPos.y, Config.ball.radius, 0xffffff);
+        this.hitBallObj.setDepth(12);
         this.hitBallObj.isAirborne = result.isAirborne;
 
-        // Cap speed to a safe value so it doesn't shoot off into void
-        const speed = Math.min(result.trajectory.power * 60, 800);
+        const speed = Math.min(result.trajectory.power * 60, 900);
         this.hitBallObj.velocity = {
             x: Math.cos(result.trajectory.angle) * speed,
             y: Math.sin(result.trajectory.angle) * speed
         };
 
-        // Safety: auto-resolve after 8s in case ball gets stuck
+        // Z-axis: lofted airborne shots arc high, ground shots get a small hop
+        this.hitBallObj.ballHeight = 0;
+        if (result.isAirborne) {
+            this.hitBallObj.velZ = 450; // high arc - risk of catch
+        } else {
+            // Scale hop with shot power: harder ground shots bounce further
+            this.hitBallObj.velZ = Math.min(result.trajectory.power * 20, 120);
+        }
+
+        // Safety: auto-resolve after 8s
         this._ballTimeout = this.time.delayedCall(8000, () => {
             if (this.gameState === 'BALL_HIT') {
                 this.scoreSystem.recordBall(1);
@@ -206,7 +232,6 @@ export default class GameScene extends Phaser.Scene {
             }
         });
 
-        // Camera smoothly follows hit ball and zooms out slightly to see fielders
         this.cameras.main.startFollow(this.hitBallObj, true, 0.05, 0.05);
         this.cameras.main.zoomTo(0.9, 1000, 'Sine.easeInOut');
     }
@@ -224,7 +249,6 @@ export default class GameScene extends Phaser.Scene {
                 this.resolveEndBall();
             }
         } else if (this.gameState === 'BOWLING' && this.hasHitBall) {
-            // Missed but ball passed stumps safely
             this.scoreSystem.recordBall(0);
             this.resolveEndBall();
         }
@@ -245,12 +269,14 @@ export default class GameScene extends Phaser.Scene {
             this.hitBallObj.destroy();
             this.hitBallObj = null;
         }
+        if (this.ballShadow) {
+            this.ballShadow.destroy();
+            this.ballShadow = null;
+        }
 
-        // Reset camera
         this.cameras.main.startFollow(this.batsman, true, 0.1, 0.1);
         this.cameras.main.zoomTo(1.3, 1000, 'Sine.easeInOut');
 
-        // Cancel any pending ball timeout
         if (this._ballTimeout) {
             this._ballTimeout.remove();
             this._ballTimeout = null;
@@ -286,41 +312,74 @@ export default class GameScene extends Phaser.Scene {
         this.inputSystem.update();
 
         if (this.gameState === 'BALL_HIT' && this.hitBallObj && this.hitBallObj.velocity) {
-            this.hitBallObj.x += this.hitBallObj.velocity.x * (delta / 1000);
-            this.hitBallObj.y += this.hitBallObj.velocity.y * (delta / 1000);
+            const dt = delta / 1000;
 
-            // Clamp ball inside the world so camera never shows a blank void
+            // --- Ground position movement ---
+            this.hitBallObj.x += this.hitBallObj.velocity.x * dt;
+            this.hitBallObj.y += this.hitBallObj.velocity.y * dt;
+
+            // Clamp to world
             this.hitBallObj.x = Phaser.Math.Clamp(this.hitBallObj.x, 50, Config.world.width - 50);
             this.hitBallObj.y = Phaser.Math.Clamp(this.hitBallObj.y, 50, Config.world.height - 50);
+            if (this.hitBallObj.x <= 50 || this.hitBallObj.x >= Config.world.width - 50) this.hitBallObj.velocity.x *= -0.5;
+            if (this.hitBallObj.y <= 50 || this.hitBallObj.y >= Config.world.height - 50) this.hitBallObj.velocity.y *= -0.5;
 
-            // Bounce off world edges (damp velocity)
-            if (this.hitBallObj.x <= 50 || this.hitBallObj.x >= Config.world.width - 50) {
-                this.hitBallObj.velocity.x *= -0.5;
-            }
-            if (this.hitBallObj.y <= 50 || this.hitBallObj.y >= Config.world.height - 50) {
-                this.hitBallObj.velocity.y *= -0.5;
-            }
-
-            // Friction brings it down
+            // Friction
             this.hitBallObj.velocity.x *= 0.985;
             this.hitBallObj.velocity.y *= 0.985;
 
-            // After some friction, ball lands
-            if (this.hitBallObj.isAirborne && Math.abs(this.hitBallObj.velocity.x) < 300 && Math.abs(this.hitBallObj.velocity.y) < 300) {
-                this.hitBallObj.isAirborne = false;
+            // --- Z-Axis (height) ---
+            const GRAVITY = 600; // px/s²
+            if (this.hitBallObj.velZ !== undefined) {
+                this.hitBallObj.velZ -= GRAVITY * dt;
+                this.hitBallObj.ballHeight += this.hitBallObj.velZ * dt;
+
+                if (this.hitBallObj.ballHeight <= 0) {
+                    this.hitBallObj.ballHeight = 0;
+                    if (Math.abs(this.hitBallObj.velZ) > 60) {
+                        // Bounce: lose 40% energy
+                        this.hitBallObj.velZ = Math.abs(this.hitBallObj.velZ) * 0.4;
+                        // Ground friction on bounce
+                        this.hitBallObj.velocity.x *= 0.85;
+                        this.hitBallObj.velocity.y *= 0.85;
+                    } else {
+                        this.hitBallObj.velZ = 0;
+                        this.hitBallObj.isAirborne = false;
+                    }
+                }
             }
 
-            this.events.emit('updateMinimap', { x: this.hitBallObj.x, y: this.hitBallObj.y });
+            const ballH = this.hitBallObj.ballHeight || 0;
+            this.hitBallObj.isAirborne = ballH > Config.fielder.groundHeight;
 
-            // Active Fielding Check
-            const fieldResult = this.fielderSystem.update(time, delta, this.hitBallObj);
+            // --- Visual: offset ball upward by height, scale shadow ---
+            this.hitBallObj.setPosition(this.hitBallObj.x, this.hitBallObj.y - ballH * 0.5);
+
+            if (this.ballShadow) {
+                this.ballShadow.setPosition(this.hitBallObj.x, this.hitBallObj.y + ballH * 0.5);
+                const shadowScale = Math.max(0.3, 1 - ballH / 500);
+                this.ballShadow.setScale(shadowScale);
+                this.ballShadow.setAlpha(shadowScale * 0.6);
+            }
+
+            this.events.emit('updateMinimap', { x: this.hitBallObj.x, y: this.hitBallObj.y + ballH * 0.5 });
+
+            // --- Fielding Check (uses ground position internally) ---
+            // Pass the ground position to fielder system via a proxy
+            const groundProxy = {
+                x: this.hitBallObj.x,
+                y: this.hitBallObj.y + ballH * 0.5,
+                velocity: this.hitBallObj.velocity,
+                ballHeight: ballH,
+                isAirborne: this.hitBallObj.isAirborne
+            };
+            const fieldResult = this.fielderSystem.update(time, delta, groundProxy);
 
             if (fieldResult.fielded) {
                 if (fieldResult.caught) {
                     this.handleWicket(`Caught by ${fieldResult.fielderName}`);
                 } else {
-                    // Calculate runs based on distance from pitch when fielded
-                    const distFromCenter = Phaser.Math.Distance.Between(this.hitBallObj.x, this.hitBallObj.y, Config.world.centerX, Config.world.centerY);
+                    const distFromCenter = Phaser.Math.Distance.Between(groundProxy.x, groundProxy.y, Config.world.centerX, Config.world.centerY);
                     let runs = 1;
                     if (distFromCenter > 600) runs = 3;
                     else if (distFromCenter > 400) runs = 2;
@@ -333,15 +392,18 @@ export default class GameScene extends Phaser.Scene {
                 return;
             }
 
-            // Boundary Check
-            const distFromCenter = Phaser.Math.Distance.Between(this.hitBallObj.x, this.hitBallObj.y, Config.world.centerX, Config.world.centerY);
+            // --- Boundary Check (use ground position) ---
+            const groundX = this.hitBallObj.x;
+            const groundY = this.hitBallObj.y + ballH * 0.5;
+            const distFromCenter = Phaser.Math.Distance.Between(groundX, groundY, Config.world.centerX, Config.world.centerY);
+
             if (distFromCenter >= Config.pitch.boundaryRadius) {
-                const runs = this.hitBallObj.isAirborne ? 6 : 4;
+                // 6 if ball is still airborne (never landed), otherwise 4
+                const runs = (ballH > Config.fielder.groundHeight) ? 6 : 4;
                 this.events.emit('showOverlay', `${runs} RUNS!`, 3000);
                 this.scoreSystem.recordBall(runs);
                 this.resolveEndBall();
-            } else if (Math.abs(this.hitBallObj.velocity.x) < 5 && Math.abs(this.hitBallObj.velocity.y) < 5) {
-                // Ball naturally stopped inside boundary
+            } else if (Math.abs(this.hitBallObj.velocity.x) < 5 && Math.abs(this.hitBallObj.velocity.y) < 5 && ballH === 0) {
                 this.events.emit('showOverlay', `+2 Runs`, 3000);
                 this.scene.get('UIScene').showPiPRunning(2);
                 this.scoreSystem.recordBall(2);
@@ -350,3 +412,4 @@ export default class GameScene extends Phaser.Scene {
         }
     }
 }
+
