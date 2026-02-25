@@ -14,20 +14,22 @@ export default class UIScene extends Phaser.Scene {
         this.createPanels();
         this.createMinimap();
         this.createPiP();
+        this.createScorecardOverlay();
 
-        // Listen for events from GameScene
         this.gameScene.events.on('updateUI', this.updateUI, this);
         this.gameScene.events.on('showOverlay', this.showOverlay, this);
         this.gameScene.events.on('updateMinimap', this.updateMinimap, this);
+        this.gameScene.events.on('showOverScorecard', this.showOverScorecard, this);
+        this.gameScene.events.on('hideOverScorecard', this.hideOverScorecard, this);
 
         this.updateUI();
     }
 
     createPanels() {
         // Top Left: Match Info
-        this.add.graphics().fillStyle(0xffffff, 0.9).fillRoundedRect(10, 10, 200, 80, 10)
-            .lineStyle(4, 0x333333).strokeRoundedRect(10, 10, 200, 80, 10);
-        this.matchInfoText = this.add.text(20, 20, '', { fontSize: '18px', fill: '#000', fontStyle: 'bold' });
+        this.add.graphics().fillStyle(0xffffff, 0.9).fillRoundedRect(10, 10, 220, 90, 10)
+            .lineStyle(4, 0x333333).strokeRoundedRect(10, 10, 220, 90, 10);
+        this.matchInfoText = this.add.text(20, 18, '', { fontSize: '16px', fill: '#000', fontStyle: 'bold' });
 
         // Bottom Left: Batter Stats
         this.add.graphics().fillStyle(0xffffff, 0.9).fillRoundedRect(10, 450, 220, 140, 10)
@@ -36,57 +38,110 @@ export default class UIScene extends Phaser.Scene {
         this.add.text(120, 470, 'BATTER', { fontSize: '16px', fill: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
         this.batterStatsText = this.add.text(20, 495, '', { fontSize: '16px', fill: '#000', lineHeight: 24 });
 
-        // Top Right: Current Strikers (Simplified)
-        this.add.graphics().fillStyle(0xffffff, 0.9).fillRoundedRect(570, 10, 220, 80, 10)
-            .lineStyle(4, 0x333333).strokeRoundedRect(570, 10, 220, 80, 10);
-        this.strikerText = this.add.text(580, 20, '', { fontSize: '16px', fill: '#000' });
-        this.nonStrikerText = this.add.text(580, 50, '', { fontSize: '16px', fill: '#555' });
+        // Top Right: Strikers
+        this.add.graphics().fillStyle(0xffffff, 0.9).fillRoundedRect(560, 10, 230, 80, 10)
+            .lineStyle(4, 0x333333).strokeRoundedRect(560, 10, 230, 80, 10);
+        this.strikerText = this.add.text(570, 20, '', { fontSize: '15px', fill: '#0044aa' });
+        this.nonStrikerText = this.add.text(570, 50, '', { fontSize: '15px', fill: '#cc5500' });
 
         // Status Text (Center)
-        this.statusText = this.add.text(400, 300, 'Press Space to Bowl', { fontSize: '36px', fill: '#fff', fontStyle: 'bold', stroke: '#000', strokeThickness: 6 }).setOrigin(0.5);
+        this.statusText = this.add.text(400, 300, 'Press Space to Bowl', {
+            fontSize: '34px', fill: '#fff', fontStyle: 'bold', stroke: '#000', strokeThickness: 6
+        }).setOrigin(0.5);
     }
 
     createMinimap() {
-        // Bottom Right
-        this.minimapContainer = this.add.container(680, 480);
-
-        // Field bg
-        const field = this.add.circle(0, 0, 100, 0x4CAF50).setStrokeStyle(4, 0xffffff);
-        const infield = this.add.circle(0, 0, 40, 0x8BC34A).setStrokeStyle(1, 0xffffff, 0.5);
-        const pitch = this.add.rectangle(0, 0, 10, 40, 0xe2c695);
-
+        this.minimapContainer = this.add.container(700, 490);
+        const field = this.add.circle(0, 0, 90, 0x4CAF50).setStrokeStyle(4, 0xffffff);
+        const infield = this.add.circle(0, 0, 36, 0x8BC34A).setStrokeStyle(1, 0xffffff, 0.5);
+        const pitch = this.add.rectangle(0, 0, 8, 36, 0xe2c695);
         this.minimapContainer.add([field, infield, pitch]);
         this.minimapDots = this.add.group();
-
-        // Ball indicator for minimap
         this.minimapBall = this.add.circle(0, 0, 3, 0xff0000).setVisible(false);
         this.minimapContainer.add(this.minimapBall);
     }
 
     createPiP() {
-        // Picture in Picture for running
         this.pipContainer = this.add.container(400, 50).setVisible(false);
-        const bg = this.add.graphics().fillStyle(0x000000, 0.8).fillRoundedRect(-100, -20, 200, 40, 8)
-            .lineStyle(2, 0xffffff).strokeRoundedRect(-100, -20, 200, 40, 8);
-        this.pipText = this.add.text(0, 0, 'RUNNING...', { fontSize: '16px', fill: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
+        const bg = this.add.graphics().fillStyle(0x000000, 0.8).fillRoundedRect(-120, -22, 240, 44, 8)
+            .lineStyle(2, 0xffffff).strokeRoundedRect(-120, -22, 240, 44, 8);
+        this.pipText = this.add.text(0, 0, 'RUNNING...', { fontSize: '18px', fill: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
         this.pipContainer.add([bg, this.pipText]);
+    }
+
+    createScorecardOverlay() {
+        // Full-screen dark overlay for end-of-over scorecard
+        this.scorecardOverlay = this.add.container(400, 300).setVisible(false).setDepth(50);
+        const bg = this.add.graphics()
+            .fillStyle(0x000000, 0.85)
+            .fillRoundedRect(-280, -200, 560, 400, 16)
+            .lineStyle(3, 0xffd700)
+            .strokeRoundedRect(-280, -200, 560, 400, 16);
+        this.scorecardTitle = this.add.text(0, -175, 'END OF OVER', {
+            fontSize: '26px', fill: '#ffd700', fontStyle: 'bold', stroke: '#000', strokeThickness: 4
+        }).setOrigin(0.5);
+        this.scorecardBody = this.add.text(0, -110, '', {
+            fontSize: '18px', fill: '#ffffff', align: 'left', lineSpacing: 8
+        }).setOrigin(0.5, 0);
+        this.scorecardContinue = this.add.text(0, 170, 'Press SPACE to continue', {
+            fontSize: '20px', fill: '#aaffaa', fontStyle: 'italic'
+        }).setOrigin(0.5);
+        this.scorecardOverlay.add([bg, this.scorecardTitle, this.scorecardBody, this.scorecardContinue]);
+
+        // Blink the continue text
+        this.tweens.add({
+            targets: this.scorecardContinue,
+            alpha: 0.2,
+            yoyo: true,
+            repeat: -1,
+            duration: 600
+        });
+    }
+
+    showOverScorecard(ballHistory, overNumber) {
+        this.scorecardTitle.setText(`END OF OVER ${overNumber}`);
+
+        // Build ball-by-ball line
+        const balls = (ballHistory || []).map(b => b === 'W' ? 'W' : `${b}`).join('  ');
+        const overTotal = (ballHistory || []).reduce((sum, b) => {
+            return sum + (b === 'W' ? 0 : (typeof b === 'number' ? b : 0));
+        }, 0);
+
+        const lines = [
+            `Balls:   ${balls}`,
+            `Over Runs: ${overTotal}`,
+            `─────────────────────────────`,
+            `Total:   ${this.scoreSystem.score}/${this.scoreSystem.wickets}`,
+            `Target:  ${this.scoreSystem.targetScore}  (${Math.max(0, this.scoreSystem.targetScore - this.scoreSystem.score)} needed)`,
+            `Overs:   ${this.scoreSystem.overs} / ${Config.game.maxOvers}`,
+            `─────────────────────────────`,
+            `► ${this.scoreSystem.striker.name}  ${this.scoreSystem.striker.score} (${this.scoreSystem.striker.balls})`,
+            `  ${this.scoreSystem.nonStriker.name}  ${this.scoreSystem.nonStriker.score} (${this.scoreSystem.nonStriker.balls})`
+        ];
+
+        this.scorecardBody.setText(lines.join('\n'));
+        this.scorecardOverlay.setVisible(true);
+        this.statusText.setVisible(false);
+    }
+
+    hideOverScorecard() {
+        this.scorecardOverlay.setVisible(false);
     }
 
     updateUI() {
         const runsNeeded = this.scoreSystem.targetScore - this.scoreSystem.score;
         let secondLine = `Target: ${this.scoreSystem.targetScore}`;
-        if (runsNeeded > 0) {
-            secondLine += ` (${runsNeeded} needed)`;
-        } else {
-            secondLine = `Target Reached!`;
-        }
+        secondLine += runsNeeded > 0 ? ` (${runsNeeded} needed)` : ` ✓`;
 
-        this.matchInfoText.setText(`IND ${this.scoreSystem.score}/${this.scoreSystem.wickets}\n${secondLine}\n${this.scoreSystem.overs}.${this.scoreSystem.ballsInOver} OVERS / ${Config.game.maxOvers}`);
+        this.matchInfoText.setText(
+            `IND ${this.scoreSystem.score}/${this.scoreSystem.wickets}\n${secondLine}\n${this.scoreSystem.overs}.${this.scoreSystem.ballsInOver} OVERS / ${Config.game.maxOvers}`
+        );
 
         const striker = this.scoreSystem.striker;
         this.batterStatsText.setText(`Name:\nRuns:\nBalls:\nFours:\nSixes:`);
-        this.add.text(120, 495, `${striker.name}\n${striker.score}\n${striker.balls}\n${striker.fours}\n${striker.sixes}`, { fontSize: '16px', fill: '#000', lineHeight: 24, fontStyle: 'bold' }).setName('batterVals');
-        // Clear previous batter values specifically to prevent overlap
+        this.add.text(120, 495, `${striker.name}\n${striker.score}\n${striker.balls}\n${striker.fours}\n${striker.sixes}`, {
+            fontSize: '16px', fill: '#000', lineHeight: 24, fontStyle: 'bold'
+        }).setName('batterVals');
         this.children.list.filter(c => c.name === 'batterVals').forEach((c, i, a) => { if (i < a.length - 1) c.destroy(); });
 
         this.strikerText.setText(`► ${striker.name} (${striker.score})`);
@@ -97,9 +152,10 @@ export default class UIScene extends Phaser.Scene {
         this.statusText.setText(text).setVisible(true);
         if (duration > 0) {
             this.time.delayedCall(duration, () => {
-                if (this.gameScene.gameState === 'READY') {
+                const gs = this.gameScene.gameState;
+                if (gs === 'READY') {
                     this.statusText.setText('Press Space to Bowl');
-                } else if (this.gameScene.gameState !== 'GAMEOVER') {
+                } else if (gs !== 'GAMEOVER' && gs !== 'SCORECARD') {
                     this.statusText.setVisible(false);
                 }
             });
@@ -110,19 +166,17 @@ export default class UIScene extends Phaser.Scene {
         if (runs <= 0 || runs >= 4) return;
         this.pipContainer.setVisible(true);
         this.pipText.setText(`TAKING ${runs} RUN${runs > 1 ? 'S' : ''}...`);
-        this.time.delayedCall(1500, () => {
-            this.pipContainer.setVisible(false);
-        });
+        this.time.delayedCall(2000, () => { this.pipContainer.setVisible(false); });
     }
 
     updateMinimap(ballPos) {
         this.minimapDots.clear(true, true);
-        const scale = 100 / Config.pitch.boundaryRadius; // 100px radius map / 950px game boundary
+        const scale = 90 / Config.pitch.boundaryRadius;
 
         this.fielderSystem.fielders.forEach(f => {
             const mx = (f.x - Config.world.centerX) * scale;
             const my = (f.y - Config.world.centerY) * scale;
-            const dot = this.add.circle(mx, my, 3, 0x0000ff);
+            const dot = this.add.circle(mx, my, 3, 0x1a6bcc);
             this.minimapContainer.add(dot);
             this.minimapDots.add(dot);
         });

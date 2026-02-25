@@ -44,13 +44,13 @@ export const Config = {
     },
     shots: {
         defense: { power: 0.4, elevation: 0, risk: 0.01 },   // Boosted from 0.1
-        ground: { power: 0.8, elevation: 0, risk: 0.05 },   // Boosted from 0.6
-        lofted: { power: 1, elevation: 1, risk: 0.3 }    // Boosted from 1.8
+        ground: { power: 1.8, elevation: 0.2, risk: 0.05 },   // Boosted from 0.6
+        lofted: { power: 3, elevation: 1, risk: 0.3 }    // Boosted from 1.8
     },
     game: {
-        maxOvers: 10,
+        maxOvers: 20,
         ballsPerOver: 6,
-        powerplayOvers: 3
+        powerplayOvers: 6
     },
     squad: [
         { id: 1, name: 'Rohit Sharma' },

@@ -7,19 +7,20 @@ export class ScoreSystem {
         this.overs = 0;
         this.ballsInOver = 0;
 
-        this.squadIndex = 2; // Next batsman to come in
+        this.squadIndex = 2;
         this.striker = { ...Config.squad[0], score: 0, balls: 0, fours: 0, sixes: 0, stamina: 100 };
         this.nonStriker = { ...Config.squad[1], score: 0, balls: 0, fours: 0, sixes: 0, stamina: 100 };
 
-        this.history = []; // Ball-by-ball history in current over
-        this.overHistory = []; // All overs
+        this.history = [];
+        this.overHistory = [];
+        this.overJustCompleted = false; // Set true after an over ends, cleared after scorecard
 
-        // Generate a random competitive target (e.g., 8-12 runs per over)
         this.targetScore = Math.floor(Config.game.maxOvers * (8 + Math.random() * 4));
     }
 
     recordBall(runs, isWicket = false) {
         this.striker.balls += 1;
+        this.overJustCompleted = false;
 
         if (isWicket) {
             this.wickets += 1;
@@ -47,6 +48,7 @@ export class ScoreSystem {
             this.overHistory.push([...this.history]);
             this.history = [];
             this.rotateStrike();
+            this.overJustCompleted = true;
         }
     }
 
