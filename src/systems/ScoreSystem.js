@@ -13,14 +13,23 @@ export class ScoreSystem {
 
         this.history = [];
         this.overHistory = [];
-        this.overJustCompleted = false; // Set true after an over ends, cleared after scorecard
+        this.overJustCompleted = false;
 
         this.targetScore = Math.floor(Config.game.maxOvers * (8 + Math.random() * 4));
+
+        // Track last few shots for AI fielding (Off-side vs Leg-side)
+        // Values: 'OFF' or 'LEG'
+        this.shotHistory = [];
     }
 
-    recordBall(runs, isWicket = false) {
+    recordBall(runs, isWicket = false, shotDirection = null) {
         this.striker.balls += 1;
         this.overJustCompleted = false;
+
+        if (shotDirection) {
+            this.shotHistory.push(shotDirection);
+            if (this.shotHistory.length > 4) this.shotHistory.shift(); // Keep last 4 shots
+        }
 
         if (isWicket) {
             this.wickets += 1;

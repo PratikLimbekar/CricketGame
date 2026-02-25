@@ -78,7 +78,6 @@ export class ShotSystem {
         }
 
         // ── Timing quality bands ─────────────────────────────────────────────────
-        // Each band maps a timing window to an accuracy multiplier and a display label.
         let timingAccuracy = 0;
         let timingRating = '';
 
@@ -86,61 +85,65 @@ export class ShotSystem {
             timingAccuracy = 1.0;            // ideal contact
             timingRating = 'Perfect';
         } else if (timingDiff <= Config.timing.earlyLate) {
-            timingAccuracy = 0.7;            // slightly early or late
+            timingAccuracy = 0.75;           // slightly early or late
             timingRating = contactY > idealY ? 'Early' : 'Late';
         } else if (timingDiff <= Config.timing.veryEarlyLate) {
-            timingAccuracy = 0.4;            // well off timing
+            timingAccuracy = 0.45;           // well off timing
             timingRating = contactY > idealY ? 'Very Early' : 'Very Late';
         } else {
-            timingAccuracy = 0.1;            // terrible timing
+            timingAccuracy = 0.15;           // terrible timing
             timingRating = 'Too Early/Late';
         }
 
         // ── Stamina impact ───────────────────────────────────────────────────────
-        // staminaModifier linearly scales from 0.15 at 0% stamina to 1.0 at 100%.
-        // This means a fully exhausted batsman hits at ~15% power — very visibly weak.
+        // staminaModifier scales from 0.2 at 0% stamina to 1.1 at 100%.
+        // We give a slight bonus (1.1) for high stamina to make those "big hits" possible.
         const shotConfig = Config.shots[shotData.type];
-        const staminaModifier = Math.max(0.15, currentStamina / 100);
+        const staminaModifier = Math.max(0.2, (currentStamina / 100) * 1.1);
 
         // Core quality formula: timing × shot_base_power × stamina_scale
-        const shotQuality = timingAccuracy * shotConfig.power * staminaModifier;
+        // We use a non-linear scale for timing accuracy to reward perfect timing more.
+        const timingWeight = Math.pow(timingAccuracy, 1.5);
+        const shotQuality = timingWeight * shotConfig.power * staminaModifier;
 
-        // Stamina cost/gain per shot type:
-        //   Lofted : expensive (-25) — big swing costs energy
-        //   Ground : cheap   (-5)  — controlled drive
-        //   Defense: recovery (+15) — blocking lets batsman rest
+        // Stamina cost/gain
         let staminaChange = 0;
         if (shotData.type === 'lofted') staminaChange = -25;
         else if (shotData.type === 'ground') staminaChange = -5;
         else if (shotData.type === 'defense') staminaChange = 15;
 
         // ── Outcome thresholds ──────────────────────────────────────────────────
-        // Defense shots always result in a controlled block regardless of quality.
-        // Other shots degrade from Clean Hit → Controlled → Edge → Miss/Bowled.
         if (shotData.type === 'defense') {
-            outcome = 'Controlled'; // always connects; power is just very low
-        } else if (shotQuality < 0.2) {
-            outcome = hitsStumps ? 'Bowled' : 'Miss'; // mishit – no contact
-        } else if (shotQuality < 0.45) {
-            outcome = 'Edge';       // thin outside edge
-        } else if (shotQuality < 0.8) {
-            outcome = 'Controlled'; // hit but not free shot
+            outcome = 'Controlled';
+        } else if (shotQuality < 0.25) {
+            outcome = hitsStumps ? 'Bowled' : 'Miss';
+        } else if (shotQuality < 0.5) {
+            outcome = 'Edge';
+        } else if (shotQuality < 0.85) {
+            outcome = 'Controlled';
         } else {
-            outcome = 'Clean Hit';  // middle of bat
+            outcome = 'Clean Hit';
         }
 
-        // ── Trajectory ──────────────────────────────────────────────────────────
-        // Base angle from the 8-direction stick input, plus random scatter for bad timing.
+        // ── Trajectory & Altitude ───────────────────────────────────────────────
         let angle = Math.atan2(shotData.direction.y, shotData.direction.x);
-        // Poor timing adds more scatter; perfect timing adds none.
-        angle += (Math.random() - 0.5) * (1 - timingAccuracy) * 0.5;
+        // Poor timing adds scatter
+        angle += (Math.random() - 0.5) * (1 - timingAccuracy) * 0.6;
 
-        // A lofted shot is airborne (catchable) only if quality is sufficient.
-        // Low-stamina lofted shots fall short — unsafe edge territory.
-        const isAirborne = shotData.type === 'lofted' && shotQuality > 0.4;
+        // Altitude Logic: 
+        // A lofted shot is always airborne, ground shots are always grounded.
+        const isAirborne = shotData.type === 'lofted';
 
-        // Power scales trajectory distance: shotQuality * 15 gives world-scale speed units.
-        // Higher stamina → higher shotQuality → longer, faster shot.
+        // Six Chance Logic: 
+        // If stamina is high (>90) and timing is good (>0.85), boost power to ensure it can reach boundary.
+        let finalPower = shotQuality * 16.5;
+        if (shotData.type === 'lofted' && currentStamina > 85 && timingAccuracy > 0.85) {
+            // 85% chance of a "Big Six" boost for high stamina/good timing
+            if (Math.random() < 0.85) {
+                finalPower *= 1.6; // Stronger boost to clear boundary reliably
+            }
+        }
+
         return {
             quality: shotQuality,
             timingRating,
@@ -148,7 +151,7 @@ export class ShotSystem {
             isAirborne,
             trajectory: {
                 angle,
-                power: shotQuality * 15  // world-scale power (used for both speed and velZ)
+                power: finalPower
             },
             staminaChange
         };

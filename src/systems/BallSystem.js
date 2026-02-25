@@ -65,8 +65,7 @@ export class BallSystem {
      * @param {{ min: number, max: number }} speedRange  - Ball speed range (px/s).
      * @param {'Fast'|'Spin'}               bowlerType   - Determines ball behaviour.
      */
-    deliver(speedRange = Config.ball.speedRange, bowlerType = 'Fast') {
-        // Slight horizontal variation in release point (±10px from centre)
+    deliver(speedRangeOverride = null, bowlerType = 'Fast') {
         const startX = Config.world.centerX + (Math.random() * 20 - 10);
         this.ball.setPosition(startX, Config.pitch.spawnY);
         this.ball.setVisible(true);
@@ -74,21 +73,18 @@ export class BallSystem {
 
         this.bowlerType = bowlerType;
 
-        // Bounce Y: between spawnY-150 (back-of-a-length) and spawnY-270 (short)
-        // Lower Y = further from batsman = shorter delivery
-        this.bounceY = Config.pitch.spawnY - (150 + Math.random() * 120);
+        this.bounceY = Config.pitch.spawnY - (180 + Math.random() * 140); // Slightly more varied length
 
         if (this.bowlerType === 'Fast') {
-            // Fast: full speed range, tight line (±20px from centre), no spin
-            this.speed = speedRange.min + Math.random() * (speedRange.max - speedRange.min);
+            const range = speedRangeOverride || Config.ball.fastSpeedRange;
+            this.speed = range.min + Math.random() * (range.max - range.min);
             this.targetX = Config.world.centerX + (Math.random() * 40 - 20);
             this.spinFactor = 0;
         } else {
-            // Spin: 70% of base speed, slightly wider line (±25px), adds lateral drift after bounce
-            this.speed = (speedRange.min * 0.7) + Math.random() * 50;
-            this.targetX = Config.world.centerX + (Math.random() * 50 - 25);
-            // Spin direction is random (off-spin or leg-spin); magnitude 0.2–0.3
-            this.spinFactor = (Math.random() > 0.5 ? 1 : -1) * (0.2 + Math.random() * 0.1);
+            const range = speedRangeOverride || Config.ball.spinSpeedRange;
+            this.speed = range.min + Math.random() * (range.max - range.min);
+            this.targetX = Config.world.centerX + (Math.random() * 60 - 30); // Wider line for spin
+            this.spinFactor = (Math.random() > 0.5 ? 1 : -1) * (0.24 + Math.random() * 0.12);
         }
 
         this.isDelivered = true;

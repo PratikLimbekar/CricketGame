@@ -68,28 +68,80 @@ export class FielderSystem {
     }
 
     /**
-     * Destroys existing fielder sprites and recreates them using the
-     * appropriate over-based preset. Called at start of each new over.
-     *
-     * @param {number} currentOver - Current completed-over count.
+     * Recreates fielder sprites using a specific preset name.
+     * @param {string} presetName - Key from Config.fielding.presets
      */
-    updateFielders(currentOver) {
-        // Remove old fielder circles from the scene
+    setPreset(presetName) {
+        const preset = Config.fielding.presets[presetName] || Config.fielding.presets.standard;
+
+        // Remove old sprites
         this.fielders.forEach(f => f.destroy());
         this.fielders = [];
 
-        const preset = this._getPreset(currentOver);
-
         preset.forEach(fPos => {
-            // Each fielder is a blue circle with a white outline
             const fielder = this.scene.add.circle(fPos.x, fPos.y, 9, 0x1a6bcc);
             fielder.setStrokeStyle(2, 0xffffff);
-            fielder.name = fPos.name;     // Used in "Caught by X" messages
-            fielder.isDeep = fPos.isDeep || false; // Deep = outside 30-yard circle
-            fielder.originX = fPos.x;         // Reset target stored for resetFielders()
+            fielder.name = fPos.name;
+            fielder.isDeep = fPos.isDeep || false;
+            fielder.originX = fPos.x;
             fielder.originY = fPos.y;
             this.fielders.push(fielder);
         });
+
+        console.log(`AI Fielding: Switched to ${presetName}`);
+    }
+
+    /**
+     * Analyzes shot history and tactical situation to select from 15 new presets.
+     * @param {string[]} history - Array of 'OFF' or 'LEG'
+     * @param {number} currentOver - Used to check match phase
+     */
+    adjustFieldBasedOnHistory(history, currentOver) {
+        let phase = 'middle';
+        if (currentOver < Config.game.powerplayOvers) phase = 'powerplay';
+        else if (currentOver >= 14) phase = 'death';
+
+        // Count tendencies in last 4 shots
+        const offCount = history.filter(h => h === 'OFF').length;
+        const legCount = history.filter(h => h === 'LEG').length;
+
+        let presetToSet = `${phase}_standard`;
+
+        if (phase === 'powerplay') {
+            if (offCount >= 3) presetToSet = 'powerplay_off_trap';
+            else if (legCount >= 3) presetToSet = 'powerplay_leg_trap';
+            else {
+                const options = ['powerplay_attacking', 'powerplay_balanced', 'powerplay_ring'];
+                presetToSet = options[Math.floor(Math.random() * options.length)];
+            }
+        } else if (phase === 'middle') {
+            if (offCount >= 3) presetToSet = 'middle_off_heavy';
+            else if (legCount >= 3) presetToSet = 'middle_leg_heavy';
+            else {
+                const options = ['middle_standard', 'middle_attacking_spin', 'middle_defensive'];
+                presetToSet = options[Math.floor(Math.random() * options.length)];
+            }
+        } else { // death
+            if (offCount >= 3) presetToSet = 'death_off_trap';
+            else if (legCount >= 3) presetToSet = 'death_leg_trap';
+            else {
+                const options = ['death_standard', 'death_wide_yorker', 'death_yorker_leg'];
+                presetToSet = options[Math.floor(Math.random() * options.length)];
+            }
+        }
+
+        this.setPreset(presetToSet);
+    }
+
+    /**
+     * Initial setup for the overs phase.
+     * @param {number} currentOver 
+     */
+    updateFielders(currentOver) {
+        let phase = 'middle_standard';
+        if (currentOver < Config.game.powerplayOvers) phase = 'powerplay_balanced';
+        else if (currentOver >= 14) phase = 'death_standard';
+        this.setPreset(phase);
     }
 
     /**
@@ -100,6 +152,8 @@ export class FielderSystem {
         this.fielders.forEach(f => {
             f.x = f.originX;
             f.y = f.originY;
+            f.hasCheckedCatch = false;
+            f.isFumbling = false;
         });
     }
 
@@ -146,18 +200,38 @@ export class FielderSystem {
 
         // ── 1. Catch / field check ───────────────────────────────────────────────
         for (const { fielder, dist } of withDist) {
+            // New height-based safety check:
+            // If the ball is flying very high (power hit), fielders cannot reach/catch it.
+            // This rewards good timing and high stamina with safe, high-flying shots.
+            if (ballHeight > Config.fielder.maxCatchHeight) continue;
+
             if (dist < activeCatch) {
                 // Ball is within catching range.
-                // Only an AIRBORNE ball can result in a catch dismissal (OUT).
-                // A ball rolling or bouncing on the ground is NEVER a catch —
-                // it is always just fielded, and runs are awarded based on distance.
-                const isCaught = isAirborne; // ground ball → fielded only, never OUT
+                // One-time catch check per ball interaction to avoid multi-frame rolls
+                if (fielder.hasCheckedCatch) continue;
+                fielder.hasCheckedCatch = true;
+
+                const isCaught = isAirborne;
+
+                // Catch Probability: even if in range, fielders can drop it
+                const ballSpeed = Math.sqrt(hitBallObj.velocity.x ** 2 + hitBallObj.velocity.y ** 2);
+                let catchChance = isAirborne ? 0.72 : 0.90; // Airborne is harder
+                if (ballSpeed > 550) catchChance -= 0.12;
+
+                const success = Math.random() < catchChance;
+
+                if (!success) {
+                    // Fumble: Fielder misses/drops and is momentarily stunned
+                    fielder.isFumbling = true;
+                    this.scene.time.delayedCall(1200, () => { fielder.isFumbling = false; });
+                    return { fielded: false };
+                }
 
                 return {
                     fielded: true,
                     caught: isCaught,
                     fielderName: fielder.name,
-                    fielder                       // reference needed for the throw animation
+                    fielder
                 };
             }
         }
@@ -170,6 +244,7 @@ export class FielderSystem {
 
         for (const { fielder, dist } of withDist) {
             if (chasers >= 2) break; // max 2 fielders actively chase
+            if (fielder.isFumbling) continue; // fumbling fielders don't chase
 
             if (dist < CHASE_RANGE) {
                 // Calculate angle from fielder to ball and move at Config.fielder.speed (px/s)
