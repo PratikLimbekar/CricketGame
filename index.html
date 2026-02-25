@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cricket Batting Simulator</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+
+<body>
+  <div id="game-container"></div>
+  <script type="module" src="/src/main.js"></script>
+
+  <button id="help-btn">?</button>
+  <div id="instructions">
+    <h3>Controls</h3>
+    <p><b>Space:</b> Bowl / Next Ball</p>
+    <p><b>Arrows:</b> Aim (8 Directions)</p>
+    <p><b>Z:</b> Defensive | <b>X:</b> Ground Stroke | <b>C:</b> Lofted Shot</p>
+    <button
+      onclick="document.getElementById('instructions').style.display='none'; document.getElementById('help-btn').style.display='block';">Close</button>
+  </div>
+
+  <script>
+    document.getElementById('help-btn').onclick = function () {
+      document.getElementById('instructions').style.display = 'block';
+      this.style.display = 'none';
+    };
+  </script>
+</body>
+
+</html>

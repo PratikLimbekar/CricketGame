@@ -1,0 +1,68 @@
+import { Config } from '../config';
+
+export class ScoreSystem {
+    constructor() {
+        this.score = 0;
+        this.wickets = 0;
+        this.overs = 0;
+        this.ballsInOver = 0;
+
+        this.squadIndex = 2; // Next batsman to come in
+        this.striker = { ...Config.squad[0], score: 0, balls: 0, fours: 0, sixes: 0 };
+        this.nonStriker = { ...Config.squad[1], score: 0, balls: 0, fours: 0, sixes: 0 };
+
+        this.history = []; // Ball-by-ball history in current over
+        this.overHistory = []; // All overs
+    }
+
+    recordBall(runs, isWicket = false) {
+        this.striker.balls += 1;
+
+        if (isWicket) {
+            this.wickets += 1;
+            this.history.push('W');
+            if (this.wickets < 10 && this.squadIndex < Config.squad.length) {
+                this.striker = { ...Config.squad[this.squadIndex], score: 0, balls: 0, fours: 0, sixes: 0 };
+                this.squadIndex++;
+            }
+        } else {
+            this.score += runs;
+            this.striker.score += runs;
+            if (runs === 4) this.striker.fours += 1;
+            if (runs === 6) this.striker.sixes += 1;
+            this.history.push(runs);
+
+            if (runs % 2 !== 0) {
+                this.rotateStrike();
+            }
+        }
+
+        this.ballsInOver += 1;
+        if (this.ballsInOver >= Config.game.ballsPerOver) {
+            this.ballsInOver = 0;
+            this.overs += 1;
+            this.overHistory.push([...this.history]);
+            this.history = [];
+            this.rotateStrike();
+        }
+    }
+
+    rotateStrike() {
+        const temp = this.striker;
+        this.striker = this.nonStriker;
+        this.nonStriker = temp;
+    }
+
+    isGameOver() {
+        return this.wickets >= 10 || this.overs >= Config.game.maxOvers;
+    }
+
+    getInningsStats() {
+        return `Overs: ${this.overs}.${this.ballsInOver} | Total: ${this.score}/${this.wickets}`;
+    }
+
+    getBatsmanStats(b) {
+        if (!b) return '';
+        return `${b.name}: ${b.score} (${b.balls})`;
+    }
+}
