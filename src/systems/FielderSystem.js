@@ -182,48 +182,33 @@ export class FielderSystem {
         if (!hitBallObj || !hitBallObj.velocity) return { fielded: false };
 
         const ballHeight = hitBallObj.ballHeight || 0;
-
-        // Determine appropriate catch radius based on whether the ball is in the air.
-        // Airborne balls get a 2× wider window — fielder positions under the trajectory.
         const isAirborne = hitBallObj.isAirborne;
         const baseCatch = Config.fielder.catchRadius;
         const activeCatch = isAirborne ? baseCatch * 2 : baseCatch;
 
-        // Sort all fielders by distance to the ball's GROUND position (shadow).
-        // This allows both the catch check and the chase to operate on the same order.
         const withDist = this.fielders
             .map(f => ({
                 fielder: f,
                 dist: Phaser.Math.Distance.Between(hitBallObj.x, hitBallObj.y, f.x, f.y)
             }))
-            .sort((a, b) => a.dist - b.dist); // nearest first
+            .sort((a, b) => a.dist - b.dist);
 
         // ── 1. Catch / field check ───────────────────────────────────────────────
         for (const { fielder, dist } of withDist) {
-            // New height-based safety check:
-            // If the ball is flying very high (power hit), fielders cannot reach/catch it.
-            // This rewards good timing and high stamina with safe, high-flying shots.
             if (ballHeight > Config.fielder.maxCatchHeight) continue;
 
             if (dist < activeCatch) {
-                // Ball is within catching range.
-                // One-time catch check per ball interaction to avoid multi-frame rolls
                 if (fielder.hasCheckedCatch) continue;
                 fielder.hasCheckedCatch = true;
 
                 const isCaught = isAirborne;
-
-                // Catch Probability: even if in range, fielders can drop it
                 const ballSpeed = Math.sqrt(hitBallObj.velocity.x ** 2 + hitBallObj.velocity.y ** 2);
-                let catchChance = isAirborne ? 0.72 : 0.90; // Airborne is harder
+                let catchChance = isAirborne ? 0.72 : 0.90;
                 if (ballSpeed > 550) catchChance -= 0.12;
 
-                const success = Math.random() < catchChance;
-
-                if (!success) {
-                    // Fumble: Fielder misses/drops and is momentarily stunned
+                if (Math.random() > catchChance) {
                     fielder.isFumbling = true;
-                    this.scene.time.delayedCall(1200, () => { fielder.isFumbling = false; });
+                    this.scene.time.delayedCall(500, () => { fielder.isFumbling = false; });
                     return { fielded: false };
                 }
 
@@ -237,22 +222,32 @@ export class FielderSystem {
         }
 
         // ── 2. Chase ─────────────────────────────────────────────────────────────
-        // Move the 2 closest fielders (within 1400px) toward the ball this frame.
-        // 1400px covers the entire outfield, so fielders react the moment the ball is hit.
         const CHASE_RANGE = 1400;
         let chasers = 0;
 
         for (const { fielder, dist } of withDist) {
-            if (chasers >= 2) break; // max 2 fielders actively chase
-            if (fielder.isFumbling) continue; // fumbling fielders don't chase
+            if (chasers >= 2) break;
+            if (fielder.isFumbling) continue;
 
             if (dist < CHASE_RANGE) {
-                // Calculate angle from fielder to ball and move at Config.fielder.speed (px/s)
-                const angle = Phaser.Math.Angle.Between(
-                    fielder.x, fielder.y,
-                    hitBallObj.x, hitBallObj.y
-                );
-                const speed = Config.fielder.speed * (delta / 1000); // frame-rate independent
+                let targetX = hitBallObj.x;
+                let targetY = hitBallObj.y;
+
+                if (hitBallObj.velocity) {
+                    const ballSpeed = Math.sqrt(hitBallObj.velocity.x ** 2 + hitBallObj.velocity.y ** 2);
+                    if (ballSpeed > 50) {
+                        let lookAhead = 0.7;
+                        if (hitBallObj.isAirborne && this.scene.ballVelZ > 0) {
+                            const timeToLand = (2 * this.scene.ballVelZ) / 620;
+                            lookAhead = Math.min(timeToLand, 1.2);
+                        }
+                        targetX += hitBallObj.velocity.x * lookAhead;
+                        targetY += hitBallObj.velocity.y * lookAhead;
+                    }
+                }
+
+                const angle = Phaser.Math.Angle.Between(fielder.x, fielder.y, targetX, targetY);
+                const speed = Config.fielder.speed * (delta / 1000);
                 fielder.x += Math.cos(angle) * speed;
                 fielder.y += Math.sin(angle) * speed;
                 chasers++;

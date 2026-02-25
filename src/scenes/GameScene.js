@@ -197,7 +197,7 @@ export default class GameScene extends Phaser.Scene {
         this.ballGX = sp.x;
         this.ballGY = sp.y;
         // Increased speed cap (from 900 to 1400) to allow sixes to clear boundary effectively
-        const speed = Math.min(result.trajectory.power * 68, 1400);
+        const speed = Math.min(result.trajectory.power * 68, 1200);
         this.ballVX = Math.cos(result.trajectory.angle) * speed;
         this.ballVY = Math.sin(result.trajectory.angle) * speed;
 

@@ -26,69 +26,63 @@ All tunable parameters are located in `src/config.js`.
 | `fastSpeedRange` | `380–620` | `ball` | Base speed for fast bowlers. | Higher = harder to time; Lower = easier "tutorial" feel. |
 | `spinSpeedRange` | `320–480` | `ball` | Base speed for spinners. | Spinners give more time but move more horizontally. |
 | `visualBounceScale`| `1.5` | `ball` | Visual arc height during delivery. | Affects how "high" the ball looks vs its true pitch position. |
-| **Ball Speed Cap** | `1400` | `GameScene` | Maximum world speed of a hit ball. | **CRITICAL:** Higher allows "Sixes" to clear boundary. Lower makes boundaries impossible. |
+| **Ball Speed Cap** | `1200` | `GameScene` | Maximum world speed of a hit ball. | **CRITICAL:** Higher allows "Sixes" to clear boundary. Lower makes boundaries impossible. |
 
 ### 🏃 Fielder & Fielding Metrics
 | Metric | Default | Location | Impact | Effect of Changing |
 | :--- | :--- | :--- | :--- | :--- |
-| `speed` | `165` | `fielder` | How fast fielders run to the ball. | Higher = harder to score 2s/3s. Lower = gaps are easier to exploit. |
+| `speed` | `250` | `fielder` | How fast fielders run to the ball. | Higher = harder to score 2s/3s. Lower = gaps are easier to exploit. |
 | `catchRadius` | `28` | `fielder` | horizontal "reach" for catching. | Higher = "Magnetic" feel where AI catches far balls. Lower = Realistic. |
 | `maxCatchHeight` | `85` | `fielder` | Vertical reach limit (leaping). | **CRITICAL:** Lower makes it easier to "clear" fielders for sixes. |
-| `CHASE_RANGE` | `1400` | `FielderSystem` | Radius at which fielders react. | Lower = fielders "sleep" until the ball is near them. |
+| `CHASE_RANGE` | `1200` | `FielderSystem` | Radius at which fielders react. | Lower = fielders "sleep" until the ball is near them. |
 
 ### 🕒 Timing & Batting Metrics
 | Metric | Default | Location | Impact | Effect of Changing |
 | :--- | :--- | :--- | :--- | :--- |
-| `perfect` | `0.1` | `timing` | Window for "Perfect" contact (ms). | Smaller = Extremely difficult pro-mode; Larger = casual feel. |
-| `ground[power]` | `1.9` | `shots` | Multiplier for 'X' shots. | Higher = ground strokes reach boundary faster. |
-| `lofted[power]` | `3.2` | `shots` | Multiplier for 'C' shots. | Base power for clearing the infield. |
+| `perfect` | `0.02` | `timing` | Window for "Perfect" contact (ms). | Extremely tight window. Requires precise reaction. |
+| `earlyLate` | `0.10` | `timing` | Window for "Good" contact. | Affects how much power is lost on slightly off-time shots. |
+| `ground[power]` | `1.0` | `shots` | Multiplier for 'X' shots. | Base power for ground drives. |
+| `lofted[power]` | `1.8` | `shots` | Multiplier for 'C' shots. | Base power for lofted hits. |
 
 ---
 
 ## 3. Gameplay Systems Deep-Dive
 
-### 🛡️ Tactical AI Fielding
-The AI adapts to the match phase and the player's behavior:
-1.  **Phase Identification:** The game tracks `Powerplay` (Overs 0–5), `Middle` (6–13), and `Death` (14–20).
-2.  **Tendency Detection:** The `ScoreSystem` records the direction of the last 4 shots ('OFF' or 'LEG').
-3.  **Preset Switching:**
-    *   If you hit 3+ shots to the Off-side, the AI switches to an **"Off-Side Trap"** (more fielders deep on off).
-    *   During Powerplays, it uses fixed restrictions (max 2 fielders deep).
-    *   During Death overs, it shifts to boundary protection (e.g., `Wide Yorker` or `Yorker Leg` fields).
+### 🛡️ Predictive AI Fielding & Interception
+The AI is no longer "blindly following" the ball. It now uses **trajectory prediction**:
+1.  **Interception Point:** Fielders calculate where the ball will be in ~0.7 seconds based on its velocity.
+2.  **Landing Zone:** If the ball is airborne, fielders estimate the landing coordinate using the ball's vertical velocity and gravity (`t = 2*vZ/g`) and race directly to that spot.
+3.  **Fumble & Stun:** If a catch is dropped, the fielder is **stunned for 0.5 seconds**. During this time, they stop chasing, allowing the user to capitalize on the mistake.
 
-### 🧤 Advanced Catching Logic
-Catching is no longer guaranteed. When the ball enters `catchRadius`:
-- **One-Time Roll:** The game rolls for success **exactly once** per fielder interaction. This prevents the fielder from re-rolling every frame.
-- **Altitude Safety Check:** If `ballHeight > maxCatchHeight`, the fielder cannot catch it. This rewards high-power lofted hits.
-- **Fumble Recovery:** If a catch is dropped, the fielder is **stunned for 1.2 seconds**, allowing the user to steal extra runs.
-- **Probability:** Airborne balls are harder to catch (75% base) than ground balls (92%). High ball speed further reduces these chances.
+### 🧤 Advanced Catching & Altitude
+Catching logic factors in both horizontal reach and vertical height:
+- **Chipped Ground Shots:** Ground strokes (X) are no longer 100% safe. If timed poorly with high stamina, they can become "chipped" (slightly airborne), creating catching opportunities for the infield.
+- **Altitude Safety Check:** If `ballHeight > maxCatchHeight`, the fielder cannot catch it. This rewards high-power lofted hits that clear the infield.
+- **Probability:** The chance of a successful catch decreases as the ball speed increases. High-speed "hot" shots are frequently fumbled.
 
 ### 🚀 Six-Hitting Mechanics
-A "Six" is determined by **Trajectory Power** and **Air Friction**:
-- **The Boost:** If a lofted shot has `Stamina > 85%` and `Perfect/Good Timing`, a **1.6x Power Boost** is applied (85% chance).
-- **Reduced Air Friction:** While the ball is airborne (`ballHeight > 0`), friction is set to `0.996` (minimal loss). Once it hits the grass, friction spikes to `0.984`.
-- **Result:** This ensures that well-timed power hits sail over the fielders and carry 950+ pixels to the boundary.
+A "Six" is a rare reward for high stamina and elite timing:
+- **The 1.6x Power Boost:** Located in `ShotSystem.js`, this boost is applied if `Stamina > 85%` and timing is `Perfect/Good`. It multiplies the final travel power by **1.6x** to ensure the ball clears the 950px boundary.
+- **Reduced Air Resistance:** Airborne balls carry their momentum significantly better than balls rolling on the turf.
 
 ---
 
 ## 4. UI & Information Display
 
 ### 📺 Broadcast Overlay (UIScene)
-- **Unified Batsman Panel (Top-Left):** Combines Striker (with score/stamina) and Non-Striker into a single tactical view.
-- **Equation Ticker (Bottom):** Displays Score, Overs, CRR (Current Run Rate), RRR (Required Run Rate), and the "Runs needed in X balls" match equation.
-- **Timing Feedback (Bottom-Right):** A temporary meter showing "PERFECT" (Gold), "EARLY/LATE" (Green), or "VERY EARLY/LATE" (Red) immediately after contact.
-- **Minimap (Top-Right):** Scaled representation of the 30-yard infield vs Boundary, with real-time dots for 9 fielders and the ball position.
+- **Strike Indicator:** The `►` pointer in the top-left panel now correctly points to the **Striker** (the batsman currently facing the ball). The non-striker is marked with a subtle `•`.
+- **Equation Ticker (Bottom):** Displays Score, Overs, CRR, RRR, and the specific match equation (Runs needed vs Balls left).
+- **Timing Feedback:** Instant visual confirmation of timing quality on the bottom right.
 
 ---
 
 ## 5. Developer Tuning Guide
-Want to change the game's feel? Follow these shortcuts:
+Want to adjust the game? Use these variables:
 
-- **Make it harder to hit boundaries?** Lower `Config.ballSpeedCap` or increase ground friction in `GameScene.js`.
-- **Make AI fielders "Pro"?** Increase `Config.fielder.catchRadius` and `catchChance` in `FielderSystem.js`.
-- **Make timings tighter?** Decrease `Config.timing.earlyLate` window.
-- **Change match length?** Change `Config.game.maxOvers`.
-- **Help the batsman clear the infield?** Lower `Config.fielder.maxCatchHeight`.
+- **Fielder Interception:** Adjust `lookAhead` in `FielderSystem.js` to make fielders anticipate more or less.
+- **Boundary Clearance:** Tune the `1.6` multiplier in `ShotSystem.js` or the speed cap in `GameScene.js`.
+- **Chipped Shot Frequency:** Adjust the `(1 - timingAccuracy) * 0.45` weight in `ShotSystem.js`.
+- **Fielder Speed:** Modify `Config.fielder.speed`.
 
 ---
-*Documentation Version: 2.1 (Refined Fielding & Physics Update)*
+*Documentation Version: 2.2 (Predictive AI & UI Refinement Update)*

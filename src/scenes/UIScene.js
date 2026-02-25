@@ -188,11 +188,11 @@ export default class UIScene extends Phaser.Scene {
         }
 
         const striker = this.scoreSystem.striker;
-        this.strikerName.setText(striker.name.toUpperCase());
+        this.strikerName.setText(`► ${striker.name.toUpperCase()}`);
         this.strikerScoreDisplay.setText(`${striker.score} (${striker.balls})`);
 
         const nonStriker = this.scoreSystem.nonStriker;
-        this.nsText.setText(`► ${nonStriker.name} ${nonStriker.score}(${nonStriker.balls})`);
+        this.nsText.setText(`• ${nonStriker.name} ${nonStriker.score}(${nonStriker.balls})`);
     }
 
     showOverlay(text, duration = 3000) {

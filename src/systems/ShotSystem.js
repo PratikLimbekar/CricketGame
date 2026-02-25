@@ -131,16 +131,24 @@ export class ShotSystem {
         angle += (Math.random() - 0.5) * (1 - timingAccuracy) * 0.6;
 
         // Altitude Logic: 
-        // A lofted shot is always airborne, ground shots are always grounded.
-        const isAirborne = shotData.type === 'lofted';
+        // A lofted shot is always airborne. 
+        // Ground shots (X) can be slightly airborne ("chipped") if timing is poor but stamina is high.
+        let isAirborne = shotData.type === 'lofted';
+        if (shotData.type === 'ground' && timingAccuracy < 0.7 && currentStamina > 60) {
+            // Chance based on how "bad" the timing is - represents a leading edge or chipped drive
+            if (Math.random() < (1 - timingAccuracy) * 0.45) {
+                isAirborne = true;
+            }
+        }
 
         // Six Chance Logic: 
-        // If stamina is high (>90) and timing is good (>0.85), boost power to ensure it can reach boundary.
-        let finalPower = shotQuality * 16.5;
+        // If stamina is high (>85) and timing is good (>0.85), boost power to ensure it can reach boundary.
+        // --- THIS IS THE 1.6x POWER BOOST APPLICATION ---
+        let finalPower = shotQuality * 13;
         if (shotData.type === 'lofted' && currentStamina > 85 && timingAccuracy > 0.85) {
             // 85% chance of a "Big Six" boost for high stamina/good timing
             if (Math.random() < 0.85) {
-                finalPower *= 1.6; // Stronger boost to clear boundary reliably
+                finalPower *= 1.2; // <--- 1.6x Power Boost applied here
             }
         }
 

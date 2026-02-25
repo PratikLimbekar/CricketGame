@@ -26,7 +26,7 @@ export const Config = {
     },
     fielder: {
         radius: 40,
-        speed: 165,
+        speed: 250,
         catchRadius: 28,      // Reduced for more realistic reach
         groundHeight: 12,
         maxCatchHeight: 85,   // Lower reach makes it easier to clear fielders with lofted shots
@@ -42,14 +42,14 @@ export const Config = {
         visualBounceScale: 1.5
     },
     timing: {
-        perfect: 0.1,
-        earlyLate: 0.22,
-        veryEarlyLate: 0.45
+        perfect: 0.02,
+        earlyLate: 0.1,
+        veryEarlyLate: 0.25
     },
     shots: {
         defense: { power: 0.4, elevation: 0, risk: 0.01 },
-        ground: { power: 1.9, elevation: 0.2, risk: 0.05 },
-        lofted: { power: 3.2, elevation: 1, risk: 0.3 }
+        ground: { power: 1, elevation: 0.2, risk: 0.05 },
+        lofted: { power: 1.8, elevation: 1, risk: 0.3 }
     },
     game: {
         maxOvers: 20,
