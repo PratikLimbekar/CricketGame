@@ -8,11 +8,14 @@ export class ScoreSystem {
         this.ballsInOver = 0;
 
         this.squadIndex = 2; // Next batsman to come in
-        this.striker = { ...Config.squad[0], score: 0, balls: 0, fours: 0, sixes: 0 };
-        this.nonStriker = { ...Config.squad[1], score: 0, balls: 0, fours: 0, sixes: 0 };
+        this.striker = { ...Config.squad[0], score: 0, balls: 0, fours: 0, sixes: 0, stamina: 100 };
+        this.nonStriker = { ...Config.squad[1], score: 0, balls: 0, fours: 0, sixes: 0, stamina: 100 };
 
         this.history = []; // Ball-by-ball history in current over
         this.overHistory = []; // All overs
+
+        // Generate a random competitive target (e.g., 8-12 runs per over)
+        this.targetScore = Math.floor(Config.game.maxOvers * (8 + Math.random() * 4));
     }
 
     recordBall(runs, isWicket = false) {
@@ -22,7 +25,7 @@ export class ScoreSystem {
             this.wickets += 1;
             this.history.push('W');
             if (this.wickets < 10 && this.squadIndex < Config.squad.length) {
-                this.striker = { ...Config.squad[this.squadIndex], score: 0, balls: 0, fours: 0, sixes: 0 };
+                this.striker = { ...Config.squad[this.squadIndex], score: 0, balls: 0, fours: 0, sixes: 0, stamina: 100 };
                 this.squadIndex++;
             }
         } else {
@@ -54,7 +57,11 @@ export class ScoreSystem {
     }
 
     isGameOver() {
-        return this.wickets >= 10 || this.overs >= Config.game.maxOvers;
+        return this.wickets >= 10 || this.overs >= Config.game.maxOvers || this.score >= this.targetScore;
+    }
+
+    isGameWon() {
+        return this.score >= this.targetScore;
     }
 
     getInningsStats() {

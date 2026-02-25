@@ -5,7 +5,7 @@ export class ShotSystem {
         this.scene = scene;
     }
 
-    evaluateShot(ballPos, shotData, batsmanPos) {
+    evaluateShot(ballPos, shotData, batsmanPos, currentStamina = 100) {
         const contactY = ballPos.y;
         const idealY = Config.pitch.creaseY;
         const timingDiff = Math.abs(contactY - idealY) / 1000;
@@ -33,7 +33,8 @@ export class ShotSystem {
                 timingRating: 'Miss!',
                 outcome: outcome,
                 isAirborne: false,
-                trajectory: { angle: 0, power: 0 }
+                trajectory: { angle: 0, power: 0 },
+                staminaChange: 0
             };
         }
 
@@ -55,9 +56,19 @@ export class ShotSystem {
         }
 
         const shotConfig = Config.shots[shotData.type];
-        const shotQuality = timingAccuracy * shotConfig.power;
 
-        if (shotQuality < 0.2) {
+        let staminaChange = 0;
+        if (shotData.type === 'lofted') staminaChange = -25;
+        else if (shotData.type === 'ground') staminaChange = -5;
+        else if (shotData.type === 'defense') staminaChange = 15;
+
+        const staminaModifier = Math.max(0.4, currentStamina / 100);
+        const shotQuality = timingAccuracy * shotConfig.power * staminaModifier;
+
+        // Defense shots are always Controlled — their purpose is to block, not score
+        if (shotData.type === 'defense') {
+            outcome = 'Controlled';
+        } else if (shotQuality < 0.2) {
             outcome = hitsStumps ? 'Bowled' : 'Miss';
         } else if (shotQuality < 0.35) {
             outcome = 'Edge';
@@ -84,7 +95,8 @@ export class ShotSystem {
             trajectory: {
                 angle,
                 power: shotQuality * 15 // Scale power for bigger world
-            }
+            },
+            staminaChange
         };
     }
 }

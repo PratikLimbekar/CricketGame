@@ -52,6 +52,10 @@ export default class GameScene extends Phaser.Scene {
         this.bat = this.add.rectangle(Config.world.centerX, Config.pitch.creaseY, 4, 25, 0xffcc00).setOrigin(0.5, 0);
         this.bat.setDepth(6);
 
+        // Stamina Bar
+        this.staminaBg = this.add.rectangle(Config.world.centerX, Config.pitch.creaseY - 45, 40, 6, 0xff0000).setDepth(6);
+        this.staminaFill = this.add.rectangle(Config.world.centerX - 20, Config.pitch.creaseY - 45, 40, 6, 0x00ff00).setOrigin(0, 0.5).setDepth(7);
+
         // Camera Setup
         this.cameras.main.setZoom(1.3);
         this.cameras.main.startFollow(this.batsman, true, 0.1, 0.1);
@@ -77,6 +81,23 @@ export default class GameScene extends Phaser.Scene {
             if (this.gameState === 'READY') this.bowl();
             else if (this.gameState === 'RESOLVED') this.nextBall();
         });
+
+        this.updateStaminaBar();
+    }
+
+    updateStaminaBar() {
+        if (!this.scoreSystem || !this.scoreSystem.striker) return;
+
+        const currentStamina = this.scoreSystem.striker.stamina;
+        const fillWidth = (currentStamina / 100) * 40;
+        this.staminaFill.width = fillWidth;
+
+        if (currentStamina > 60) this.staminaFill.fillColor = 0x00ff00;
+        else if (currentStamina > 30) this.staminaFill.fillColor = 0xffff00;
+        else this.staminaFill.fillColor = 0xffa500;
+
+        this.staminaBg.x = this.batsman.x;
+        this.staminaFill.x = this.batsman.x - 20;
     }
 
     bowl() {
@@ -84,15 +105,20 @@ export default class GameScene extends Phaser.Scene {
         this.events.emit('showOverlay', '', 0); // Clear overlay
 
         const speedBump = this.scoreSystem.overs * 15;
+        const bowlerType = Math.random() > 0.5 ? 'Fast' : 'Spin';
         this.ballSystem.deliver({
             min: Config.ball.speedRange.min + speedBump,
             max: Config.ball.speedRange.max + speedBump
-        });
+        }, bowlerType);
+
+        this.events.emit('showOverlay', `${bowlerType} Bowler`, 800);
+
         this.hasHitBall = false;
 
         // Reset batsman position
         this.batsman.x = Config.world.centerX;
         this.bat.x = Config.world.centerX;
+        this.updateStaminaBar();
     }
 
     handleShot(shotData) {
@@ -113,7 +139,12 @@ export default class GameScene extends Phaser.Scene {
 
         const ballPos = this.ballSystem.getPostion();
         const batsmanPos = { x: this.batsman.x, y: this.batsman.y };
-        const result = this.shotSystem.evaluateShot(ballPos, shotData, batsmanPos);
+        const currentStamina = this.scoreSystem.striker.stamina;
+        const result = this.shotSystem.evaluateShot(ballPos, shotData, batsmanPos, currentStamina);
+
+        // Apply stamina change based on shot attempt
+        this.scoreSystem.striker.stamina = Phaser.Math.Clamp(this.scoreSystem.striker.stamina + result.staminaChange, 0, 100);
+        this.updateStaminaBar();
 
         this.hasHitBall = true;
 
@@ -124,26 +155,56 @@ export default class GameScene extends Phaser.Scene {
         if (result.outcome === 'Bowled') {
             this.handleWicket('BOWLED');
         } else if (result.outcome === 'Miss') {
-            this.events.emit('showOverlay', 'Missed!', 1000);
+            this.showFeedbackText("Missed!", '#ff0000');
         } else {
             this.hitBall(result);
         }
+    }
+
+    showFeedbackText(textStr, colorStr) {
+        const text = this.add.text(this.batsman.x, this.batsman.y - 60, textStr, {
+            fontSize: '28px',
+            fill: colorStr,
+            fontStyle: 'bold',
+            stroke: '#000',
+            strokeThickness: 5
+        }).setOrigin(0.5).setDepth(20);
+
+        this.tweens.add({
+            targets: text,
+            y: text.y - 80,
+            alpha: 0,
+            duration: 1200,
+            ease: 'Power2',
+            onComplete: () => text.destroy()
+        });
     }
 
     hitBall(result) {
         this.gameState = 'BALL_HIT';
         this.ballSystem.isResolved = true;
         this.ballSystem.ball.setVisible(false);
+        this.ballSystem.pitchMarker.setVisible(false);
 
         const startPos = this.ballSystem.getPostion();
         this.hitBallObj = this.add.circle(startPos.x, startPos.y, Config.ball.radius, 0xffffff); // White ball when hit
         this.hitBallObj.isAirborne = result.isAirborne;
 
-        const speed = result.trajectory.power * 60;
+        // Cap speed to a safe value so it doesn't shoot off into void
+        const speed = Math.min(result.trajectory.power * 60, 800);
         this.hitBallObj.velocity = {
             x: Math.cos(result.trajectory.angle) * speed,
             y: Math.sin(result.trajectory.angle) * speed
         };
+
+        // Safety: auto-resolve after 8s in case ball gets stuck
+        this._ballTimeout = this.time.delayedCall(8000, () => {
+            if (this.gameState === 'BALL_HIT') {
+                this.scoreSystem.recordBall(1);
+                this.events.emit('showOverlay', '+1 Run', 2000);
+                this.resolveEndBall();
+            }
+        });
 
         // Camera smoothly follows hit ball and zooms out slightly to see fielders
         this.cameras.main.startFollow(this.hitBallObj, true, 0.05, 0.05);
@@ -189,8 +250,18 @@ export default class GameScene extends Phaser.Scene {
         this.cameras.main.startFollow(this.batsman, true, 0.1, 0.1);
         this.cameras.main.zoomTo(1.3, 1000, 'Sine.easeInOut');
 
+        // Cancel any pending ball timeout
+        if (this._ballTimeout) {
+            this._ballTimeout.remove();
+            this._ballTimeout = null;
+        }
+
         if (this.scoreSystem.isGameOver()) {
-            this.events.emit('showOverlay', 'INNINGS OVER', -1);
+            if (this.scoreSystem.isGameWon()) {
+                this.events.emit('showOverlay', 'YOU WIN!', -1);
+            } else {
+                this.events.emit('showOverlay', 'MATCH OVER', -1);
+            }
         }
     }
 
@@ -203,6 +274,7 @@ export default class GameScene extends Phaser.Scene {
         this.bat.angle = 0;
         this.batsman.x = Config.world.centerX;
         this.bat.x = Config.world.centerX;
+        this.updateStaminaBar();
 
         this.fielderSystem.resetFielders();
         this.fielderSystem.updateFielders(this.scoreSystem.overs);
@@ -216,6 +288,18 @@ export default class GameScene extends Phaser.Scene {
         if (this.gameState === 'BALL_HIT' && this.hitBallObj && this.hitBallObj.velocity) {
             this.hitBallObj.x += this.hitBallObj.velocity.x * (delta / 1000);
             this.hitBallObj.y += this.hitBallObj.velocity.y * (delta / 1000);
+
+            // Clamp ball inside the world so camera never shows a blank void
+            this.hitBallObj.x = Phaser.Math.Clamp(this.hitBallObj.x, 50, Config.world.width - 50);
+            this.hitBallObj.y = Phaser.Math.Clamp(this.hitBallObj.y, 50, Config.world.height - 50);
+
+            // Bounce off world edges (damp velocity)
+            if (this.hitBallObj.x <= 50 || this.hitBallObj.x >= Config.world.width - 50) {
+                this.hitBallObj.velocity.x *= -0.5;
+            }
+            if (this.hitBallObj.y <= 50 || this.hitBallObj.y >= Config.world.height - 50) {
+                this.hitBallObj.velocity.y *= -0.5;
+            }
 
             // Friction brings it down
             this.hitBallObj.velocity.x *= 0.985;

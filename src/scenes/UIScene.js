@@ -73,7 +73,15 @@ export default class UIScene extends Phaser.Scene {
     }
 
     updateUI() {
-        this.matchInfoText.setText(`IND ${this.scoreSystem.score}/${this.scoreSystem.wickets}\n${this.scoreSystem.overs}.${this.scoreSystem.ballsInOver} OVERS\n1ST INNINGS`);
+        const runsNeeded = this.scoreSystem.targetScore - this.scoreSystem.score;
+        let secondLine = `Target: ${this.scoreSystem.targetScore}`;
+        if (runsNeeded > 0) {
+            secondLine += ` (${runsNeeded} needed)`;
+        } else {
+            secondLine = `Target Reached!`;
+        }
+
+        this.matchInfoText.setText(`IND ${this.scoreSystem.score}/${this.scoreSystem.wickets}\n${secondLine}\n${this.scoreSystem.overs}.${this.scoreSystem.ballsInOver} OVERS / ${Config.game.maxOvers}`);
 
         const striker = this.scoreSystem.striker;
         this.batterStatsText.setText(`Name:\nRuns:\nBalls:\nFours:\nSixes:`);
