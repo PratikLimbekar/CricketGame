@@ -24,6 +24,10 @@ export class ScoreSystem {
 
     recordBall(runs, isWicket = false, shotDirection = null) {
         this.striker.balls += 1;
+
+        // Increase non-striker stamina by 5 points for each ball the striker plays
+        this.nonStriker.stamina = Math.min(100, this.nonStriker.stamina + 15);
+
         this.overJustCompleted = false;
 
         if (shotDirection) {

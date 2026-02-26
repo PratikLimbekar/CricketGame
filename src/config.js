@@ -22,24 +22,24 @@ export const Config = {
     },
     batsman: {
         width: 20,
-        reach: 45,        // Slightly increased reach
+        reach: 50,        // Slightly increased reach
     },
     fielder: {
-        radius: 40,
-        speed: 250,
-        catchRadius: 28,      // Reduced for more realistic reach
+        radius: 60,
+        speed: 300,
+        catchRadius: 18,      // Reduced for more realistic reach
         groundHeight: 12,
         maxCatchHeight: 85,   // Lower reach makes it easier to clear fielders with lofted shots
-        messageDuration: 3500,
-        shortMessageDuration: 1800
+        messageDuration: 3000,
+        shortMessageDuration: 2500
     },
     ball: {
         radius: 6,
         color: 0xee2222,
         fastSpeedRange: { min: 380, max: 620 }, // Reduced (was 400-700)
-        spinSpeedRange: { min: 320, max: 480 }, // Adjusted (was base * 0.7)
-        bounceFactor: 0.8,
-        visualBounceScale: 1.5
+        spinSpeedRange: { min: 270, max: 430 }, // Adjusted (was base * 0.7)
+        bounceFactor: 1,
+        visualBounceScale: 2
     },
     timing: {
         perfect: 0.02,
@@ -49,7 +49,7 @@ export const Config = {
     shots: {
         defense: { power: 0.4, elevation: 0, risk: 0.01 },
         ground: { power: 1, elevation: 0.2, risk: 0.05 },
-        lofted: { power: 1.8, elevation: 1, risk: 0.3 }
+        lofted: { power: 1.6, elevation: 1, risk: 0.3 }
     },
     game: {
         maxOvers: 20,

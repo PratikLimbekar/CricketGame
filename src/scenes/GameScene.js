@@ -6,9 +6,10 @@ import { ShotSystem } from '../systems/ShotSystem';
 import { ScoreSystem } from '../systems/ScoreSystem';
 import { FielderSystem } from '../systems/FielderSystem';
 
-const CREASE_Y = Config.pitch.creaseY - 15;   // Batsman (striker) home Y
 const BOWLER_Y = Config.pitch.spawnY - 15;     // Non-striker home Y
 const CX = Config.world.centerX;
+const GUARD_OFFSET = 22; // Batsman stands slightly on the leg side of the stumps (RHB)
+const CREASE_Y = Config.pitch.creaseY - 15;   // Batsman (striker) home Y
 
 export default class GameScene extends Phaser.Scene {
     constructor() {
@@ -29,6 +30,13 @@ export default class GameScene extends Phaser.Scene {
         this.ballVX = 0; this.ballVY = 0;
         this.ballHeight = 0; this.ballVelZ = 0;
         this.ballIsAirborne = false;
+        this.hasBounced = false;
+
+        this.isRunning = false;
+        this.runnerProgress = 0;
+        this.runsAttempted = 0;
+        this.isThrowing = false;
+        this.shouldShowScorecard = false;
 
         // Per-over bowler type
         this._currentBowlerType = Math.random() > 0.5 ? 'Fast' : 'Spin';
@@ -54,15 +62,17 @@ export default class GameScene extends Phaser.Scene {
         this.add.rectangle(CX, Config.pitch.spawnY + 20, 15, 6, 0x8B5E3C).setDepth(3);
 
         // Striker (Modern Graphic)
-        this.batsman = this.add.container(CX, CREASE_Y).setDepth(5);
+        this.batsman = this.add.container(CX + GUARD_OFFSET, CREASE_Y).setDepth(5);
         const body = this.add.rectangle(0, 0, 24, 32, 0x1a73e8, 1).setStrokeStyle(2, 0xffffff);
         const head = this.add.circle(0, -22, 10, 0xffcc99).setStrokeStyle(1, 0x000000);
         const padL = this.add.rectangle(-8, 16, 8, 20, 0xffffff).setStrokeStyle(1, 0xcccccc);
         const padR = this.add.rectangle(8, 16, 8, 20, 0xffffff).setStrokeStyle(1, 0xcccccc);
         this.batsman.add([padL, padR, body, head]);
 
-        this.bat = this.add.rectangle(0, 15, 4, 24, 0x8b4513).setOrigin(0.5, 0).setDepth(6);
+        // The bat is now positioned at the bottom of the container to swing in an arc
+        this.bat = this.add.rectangle(0, 10, 5, 30, 0x8b4513).setOrigin(0.5, 0).setDepth(6);
         this.batsman.add(this.bat);
+        this.bat.angle = -20; // Default stance angle
 
         // Non-striker
         this.nonStrikerSprite = this.add.container(CX - 18, BOWLER_Y).setDepth(5);
@@ -78,7 +88,7 @@ export default class GameScene extends Phaser.Scene {
         // Camera: show both wickets at once (pitchMidpoint + lower zoom)
         const midY = (Config.pitch.creaseY + Config.pitch.spawnY) / 2;
         this.pitchAnchor = this.add.rectangle(CX, midY, 1, 1, 0, 0);
-        this.cameras.main.setZoom(0.85);
+        this.cameras.main.setZoom(1.1); // Increased zoom for horizontally wider pitch view
         this.cameras.main.startFollow(this.pitchAnchor, true, 0.08, 0.08);
 
         // Init systems
@@ -98,8 +108,13 @@ export default class GameScene extends Phaser.Scene {
 
         this.input.keyboard.on('keydown-SPACE', () => {
             if (this.gameState === 'READY') this.bowl();
-            else if (this.gameState === 'RESOLVED') this.nextBall();
-            else if (this.gameState === 'SCORECARD') this.afterScorecard();
+            else if (this.gameState === 'RESOLVED') {
+                if (this.shouldShowScorecard) {
+                    this.showScorecard();
+                } else {
+                    this.nextBall();
+                }
+            } else if (this.gameState === 'SCORECARD') this.afterScorecard();
         });
 
         this.updateStaminaBar();
@@ -134,6 +149,10 @@ export default class GameScene extends Phaser.Scene {
 
         const speedBump = this.scoreSystem.overs * 12;
         const bowlerType = this._getBowlerType();
+        this.events.emit('showOverlay', `${bowlerType} Bowler`, 1200);
+
+        // Unified zoom level (1.1) for both bowler types
+        this.cameras.main.zoomTo(1.1, 1000, 'Sine.easeInOut');
 
         const baseRange = bowlerType === 'Fast' ? Config.ball.fastSpeedRange : Config.ball.spinSpeedRange;
 
@@ -142,9 +161,9 @@ export default class GameScene extends Phaser.Scene {
             max: baseRange.max + speedBump
         }, bowlerType);
 
-        this.events.emit('showOverlay', `${bowlerType} Bowler`, 1200);
         this.hasHitBall = false;
-        this.batsman.x = CX;
+        this.batsman.x = CX + GUARD_OFFSET;
+        this.bat.angle = -20;
         this.updateStaminaBar();
     }
 
@@ -152,10 +171,8 @@ export default class GameScene extends Phaser.Scene {
     handleShot(shotData) {
         if (this.gameState !== 'BOWLING' || this.hasHitBall) return;
 
-        if (shotData.direction.x === -1) { this.batsman.x = CX - 10; this.bat.angle = 45; }
-        else if (shotData.direction.x === 1) { this.batsman.x = CX + 10; this.bat.angle = -45; }
-        else { this.batsman.x = CX; this.bat.angle = 0; }
-        this.bat.x = this.batsman.x;
+        this.hasHitBall = true;
+        this.executeBatSwing(shotData);
 
         const ballPos = this.ballSystem.getPostion();
         const batsmanPos = { x: this.batsman.x, y: this.batsman.y };
@@ -164,7 +181,6 @@ export default class GameScene extends Phaser.Scene {
 
         this.scoreSystem.striker.stamina = Phaser.Math.Clamp(stamina + result.staminaChange, 0, 100);
         this.updateStaminaBar();
-        this.hasHitBall = true;
 
         if (result.timingRating !== 'Miss!') {
             const colors = { 'Perfect': '#ffd700', 'Early': '#00ff00', 'Late': '#00ff00', 'Very Early': '#ff5500', 'Very Late': '#ff5500' };
@@ -172,9 +188,90 @@ export default class GameScene extends Phaser.Scene {
             this.events.emit('showOverlay', result.timingRating + '!', Config.fielder.shortMessageDuration);
         }
 
-        if (result.outcome === 'Bowled') this.handleWicket('BOWLED');
-        else if (result.outcome === 'Miss') this.showFeedbackText('Missed!', '#ff0000');
-        else this.hitBall(result);
+        if (result.outcome === 'Bowled') {
+            // Delay Wicket call to allow ball to actually "touch" the stumps visually
+            this.time.delayedCall(100, () => this.handleWicket('BOWLED'));
+        } else if (result.outcome === 'Miss') {
+            this.showFeedbackText('Missed!', '#ff0000');
+        } else {
+            this.hitBall(result);
+        }
+    }
+
+    executeBatSwing(shotData) {
+        // Technical Mapping for Right-Handed Batsman (RHB)
+        // dx: -1 (Leg-Side/Left), 1 (Off-Side/Right)
+        // dy: -1 (Forward/Up), 1 (Back/Down)
+        const dx = shotData.direction.x;
+        const dy = shotData.direction.y;
+
+        // Defaults
+        let footX = dx * 16;
+        let footY = dy * 12;
+        let duration = 250;
+        let swing = { start: 20, end: -160, ease: 'Cubic.easeOut' }; // Mirror swing for RHB
+
+        console.log("Dx: ", dx, " Dy: ", dy);
+        // 8-Directional Technical Shot Map (RHB)
+        if (dx === 0 && dy === 1) { // Straight Bat / Down the ground
+            swing = { start: 10, end: -170, ease: 'Sine.easeOut' };
+            footY = 18;
+            footX = -18;
+        } else if (dx === 1 && dy <= 0) { // Cut Shot (Top Right or Right) - Off-side
+            // Moves horizontally from right to left (from body to outside)
+            swing = { start: 150, end: -110, ease: 'Quint.easeOut' };
+            footX = -20;
+            footY = 12;
+            duration = 180;
+        } else if (dx === 1 && dy === 1) { // Cover Drive - Off-side (Bottom Right)
+            swing = { start: 150, end: -110, ease: 'Cubic.easeOut' };
+            footX = -18; footY = 12;
+        } else if (dx === -1 && dy === 1) { // Lofted Shot (Bottom Left)
+            // Slantingly from bottom right towards top left (mirrored)
+            swing = { start: 120, end: 60, ease: 'Back.easeOut' };
+            footX = -12; footY = 15;
+            duration = 350;
+        } else if (dx === -1 && dy === 0) { // Pull Shot (Left) - Leg-side
+            swing = { start: 160, end: 40, ease: 'Quad.easeIn' };
+            footX = -18;
+        } else if (dx === -1 && dy === -1) { // Sweep Shot (Top Left) - Leg-side
+            swing = { start: 140, end: 60, ease: 'Sine.easeInOut' };
+            footX = -22; footY = 8;
+            duration = 220;
+        } else { // Backfoot Defense/Default
+            swing = { start: 0, end: -150, ease: 'Power1.easeIn' };
+            footY = 18;
+        }
+
+
+
+        // Move container (Footwork)
+        this.tweens.add({
+            targets: this.batsman,
+            x: this.batsman.x + footX,
+            y: this.batsman.y + footY,
+            duration: 120,
+            yoyo: true,
+            hold: 300
+        });
+
+        // Swing bat
+        this.bat.angle = swing.start;
+        this.tweens.add({
+            targets: this.bat,
+            angle: swing.end,
+            duration: duration,
+            ease: swing.ease,
+            onComplete: () => {
+                this.tweens.add({
+                    targets: this.bat,
+                    angle: -20,
+                    duration: 400,
+                    delay: 500,
+                    ease: 'Quad.easeInOut'
+                });
+            }
+        });
     }
 
     showFeedbackText(text, color) {
@@ -209,6 +306,9 @@ export default class GameScene extends Phaser.Scene {
             ? Math.min(result.trajectory.power * 88, 580)
             : Math.min(result.trajectory.power * 8, 45);
         this.ballIsAirborne = result.isAirborne;
+        this.hasBounced = false;
+        this.hitStartTime = this.time.now; // Track time to calculate runs accurately
+        this.targetRuns = -1; // Determined when ball is fielded/stops
 
         // Shadow stays on the ground plane
         this.ballShadow = this.add.ellipse(sp.x, sp.y, 18, 9, 0x000000, 0.5).setDepth(3);
@@ -254,6 +354,7 @@ export default class GameScene extends Phaser.Scene {
     handleWicket(reason) {
         this._cleanupBall();
         this.gameState = 'RESOLVED';
+        this.isBallWicket = true; // Flag to prevent 'Over Completed' from overwriting OUT
         this.scoreSystem.recordBall(0, true);
         this.events.emit('showOverlay', `OUT!\n${reason}`, -1);
         this._resetSprites();
@@ -314,6 +415,9 @@ export default class GameScene extends Phaser.Scene {
                     // AI Field Adjustment: check every few balls
                     if (this.scoreSystem.ballsInOver % 2 === 0) {
                         this.fielderSystem.adjustFieldBasedOnHistory(this.scoreSystem.shotHistory, this.scoreSystem.overs);
+                        // Visually update the minimap immediately after the field adjustment
+                        const currentBallPos = this.hitBallObj ? { x: this.ballGX, y: this.ballGY } : null;
+                        this.events.emit('updateMinimap', currentBallPos);
                     }
 
                     onComplete();
@@ -334,8 +438,8 @@ export default class GameScene extends Phaser.Scene {
 
     _resetSprites() {
         // Snap batsmen back to correct ends
-        this.batsman.setPosition(CX, CREASE_Y);
-        this.bat.angle = 0;
+        this.batsman.setPosition(CX + GUARD_OFFSET, CREASE_Y);
+        this.bat.angle = -20;
         this.nonStrikerSprite.setPosition(CX - 18, BOWLER_Y);
         this.updateStaminaBar();
     }
@@ -343,6 +447,10 @@ export default class GameScene extends Phaser.Scene {
     // ─── Resolve end of ball ───────────────────────────────────
     resolveEndBall() {
         this.gameState = 'RESOLVED';
+        this.isRunning = false;
+        this.runnerProgress = 0;
+        this.events.emit('updateRunnerPiP', 0, false);
+        this._resetSprites();
         this.events.emit('updateUI');
         this._cleanupBall();
 
@@ -357,22 +465,55 @@ export default class GameScene extends Phaser.Scene {
         }
 
         if (this.scoreSystem.overJustCompleted) {
-            this.scoreSystem.overJustCompleted = false;
-            this.gameState = 'SCORECARD';
-            const lastOvHistory = this.scoreSystem.overHistory[this.scoreSystem.overHistory.length - 1];
-            this.events.emit('showOverScorecard', lastOvHistory, this.scoreSystem.overs);
+            this.shouldShowScorecard = true;
+            // Only show Over Completed if it's not a Wicket (to prevent overwriting OUT message)
+            // If it IS a wicket, we let the OUT message stay until scorecard opens
+            if (!this.isBallWicket) {
+                this.events.emit('showOverlay', 'Over Completed\nPress Space for Summary', -1);
+            }
         }
+    }
+
+    // Helper to resolve ball after running is complete
+    checkResolveRunning(shotSide) {
+        // Safety: don't resolve if already resolved or in scorecard
+        if (this.gameState === 'RESOLVED' || this.gameState === 'SCORECARD' || this.gameState === 'READY') return;
+
+        if (this.targetRuns === -1) this.targetRuns = 0;
+
+        // Wait for running animation to complete OR return to crease
+        const canResolve = (this.runsAttempted >= this.targetRuns && this.runnerProgress <= 0.05);
+
+        if (!canResolve && this.isRunning) {
+            this.time.delayedCall(100, () => this.checkResolveRunning(shotSide));
+            return;
+        }
+
+        if (this.targetRuns === 0 && this.runsAttempted === 0) {
+            this.events.emit('showOverlay', 'Dot Ball', 1000);
+        }
+
+        this.scoreSystem.recordBall(this.targetRuns, false, shotSide);
+        this.resolveEndBall();
+    }
+
+    showScorecard() {
+        this.shouldShowScorecard = false;
+        this.scoreSystem.overJustCompleted = false;
+        this.gameState = 'SCORECARD';
+        const lastOvHistory = this.scoreSystem.overHistory[this.scoreSystem.overHistory.length - 1];
+        this.events.emit('showOverScorecard', lastOvHistory, this.scoreSystem.overs);
     }
 
     afterScorecard() {
         this.events.emit('hideOverScorecard');
-        this.gameState = 'READY';
-        this.events.emit('showOverlay', 'Press Space to Bowl', -1);
+        this.nextBall();
     }
 
     // ─── Next Ball ────────────────────────────────────────────
     nextBall() {
         if (this.scoreSystem.isGameOver()) return;
+        this.isBallWicket = false; // Reset wicket flag for new ball
         this._resetSprites();
         this.gameState = 'READY';
         this.events.emit('showOverlay', 'Press Space to Bowl', -1);
@@ -384,12 +525,41 @@ export default class GameScene extends Phaser.Scene {
 
     // ─── Main Update Loop ─────────────────────────────────────
     update(time, delta) {
+        const dt = delta / 1000;
         this.ballSystem.update(time, delta);
         this.inputSystem.update();
 
-        if (this.gameState !== 'BALL_HIT' || !this.hitBallObj) return;
+        // ── Automatic Running Simulation ──
+        // This must run even if gameState is THROWING to avoid freezing
+        if (this.isRunning) {
+            const runSpeed = dt / 2.2;
 
-        const dt = delta / 1000;
+            // If we have a target and reached it, or if target is 0, we should return to base progress (0)
+            const shouldReturn = (this.targetRuns !== -1 && this.runsAttempted >= this.targetRuns);
+
+            if (shouldReturn) {
+                if (this.runnerProgress > 0) {
+                    this.runnerProgress = Math.max(0, this.runnerProgress - runSpeed * 2.2); // return faster
+                }
+            } else {
+                this.runnerProgress += runSpeed;
+                if (this.runnerProgress >= 1) {
+                    this.runnerProgress = 0;
+                    this.runsAttempted++;
+                    // Only show +1 overlay if we haven't determined final runs yet or if still under target
+                    if (this.targetRuns === -1 || this.runsAttempted <= this.targetRuns) {
+                        this.events.emit('showOverlay', `+${this.runsAttempted} RUN!`, 700);
+                    }
+                }
+            }
+
+            // Move sprites
+            this.batsman.y = Phaser.Math.Linear(CREASE_Y, BOWLER_Y, this.runnerProgress);
+            this.nonStrikerSprite.y = Phaser.Math.Linear(BOWLER_Y, CREASE_Y, this.runnerProgress);
+            this.events.emit('updateRunnerPiP', this.runnerProgress, true);
+        }
+
+        if (this.gameState !== 'BALL_HIT' || !this.hitBallObj) return;
 
         // ── Ground position movement ──
         this.ballGX += this.ballVX * dt;
@@ -412,6 +582,7 @@ export default class GameScene extends Phaser.Scene {
 
         if (this.ballHeight <= 0) {
             this.ballHeight = 0;
+            this.hasBounced = true;
             if (Math.abs(this.ballVelZ) > 55) {
                 // Bounce with energy loss
                 this.ballVelZ = Math.abs(this.ballVelZ) * 0.38;
@@ -449,29 +620,26 @@ export default class GameScene extends Phaser.Scene {
         };
         const fieldResult = this.fielderSystem.update(time, delta, groundProxy);
 
-        if (fieldResult.fielded) {
+        if (fieldResult.fielded && !this.isThrowing) {
             if (fieldResult.caught) {
                 this.handleWicket(`Caught by ${fieldResult.fielderName}`);
             } else {
-                // Runs based on how far the ball is from stumps:
-                // Simulates whether batsmen have time to complete 1, 2, or 3 runs
-                // before the throw returns. 3 runs are intentionally very rare —
-                // only possible on very long hits AND a low-probability roll (15%).
+                this.isThrowing = true;
+                // Clear original ball visuals as it's now in fielder's hands
+                if (this.hitBallObj) this.hitBallObj.setVisible(false);
+                if (this.ballShadow) this.ballShadow.setVisible(false);
+
                 const dist = Phaser.Math.Distance.Between(this.ballGX, this.ballGY, CX, Config.world.centerY);
-                let runs;
-                if (dist > 680 && Math.random() < 0.15) {
-                    runs = 3;
-                } else if (dist > 420) {
-                    runs = 2;
-                } else {
-                    runs = 1;
-                }
+                const throwTime = (dist / 650); // seconds
+                const timeSinceHit = (this.time.now - this.hitStartTime) / 1000;
+
+                // PREDETERMINED RUNS: (Time to reach ball + Time to return) / (2.2s per run)
+                this.targetRuns = Math.min(3, Math.floor((timeSinceHit + throwTime) / 2.2));
 
                 const shotSide = this.ballGX > CX + 25 ? 'OFF' : (this.ballGX < CX - 25 ? 'LEG' : null);
-                this.events.emit('showOverlay', `Fielded!  +${runs} Run${runs > 1 ? 's' : ''}`, Config.fielder.messageDuration);
-                this._throwBallToStumps(fieldResult.fielder, runs, () => {
-                    this.scoreSystem.recordBall(runs, false, shotSide);
-                    this.resolveEndBall();
+                this._throwBallToStumps(fieldResult.fielder, 0, () => {
+                    this.isThrowing = false;
+                    this.checkResolveRunning(shotSide);
                 });
             }
             return;
@@ -480,10 +648,10 @@ export default class GameScene extends Phaser.Scene {
         // ── Boundary check ──
         const dist = Phaser.Math.Distance.Between(this.ballGX, this.ballGY, CX, Config.world.centerY);
         if (dist >= Config.pitch.boundaryRadius) {
-            // 6 if still airborne when it crosses, else 4
-            const runs = this.ballIsAirborne ? 6 : 4;
-            const shotSide = this.ballGX > CX + 50 ? 'OFF' : (this.ballGX < CX - 50 ? 'LEG' : null);
-            this.events.emit('showOverlay', `${runs} RUNS!`, Config.fielder.messageDuration);
+            // 6 runs only if the ball has never touched the ground and is still airborne when crossing
+            const runs = (!this.hasBounced && this.ballIsAirborne) ? 6 : 4;
+            const shotSide = this.ballGX > CX + 50 ? 'OFF' : (this.ballGX < CX - 25 ? 'LEG' : null);
+            this.events.emit('showOverlay', `+${runs} RUNS!`, Config.fielder.messageDuration);
             this.scoreSystem.recordBall(runs, false, shotSide);
             this._cleanupBall();
             this.resolveEndBall();
@@ -491,17 +659,28 @@ export default class GameScene extends Phaser.Scene {
         }
 
         // ── Ball stopped on ground ──
-        // When the ball rolls to a stop, award 1 or 2 runs based on how far it
-        // has come to rest from the stumps. 3 runs are never given for a stopped
-        // ball — there is always time for the fielder to return it.
-        if (Math.abs(this.ballVX) < 5 && Math.abs(this.ballVY) < 5 && this.ballHeight === 0) {
-            const runs = dist > 480 ? 2 : 1;
-            const shotSide = this.ballGX > CX + 20 ? 'OFF' : (this.ballGX < CX - 20 ? 'LEG' : null);
-            this.events.emit('showOverlay', `+${runs} Run${runs > 1 ? 's' : ''}`, Config.fielder.messageDuration);
-            this._throwBallToStumps(null, runs, () => {
-                this.scoreSystem.recordBall(runs, false, shotSide);
-                this.resolveEndBall();
+        if (Math.abs(this.ballVX) < 5 && Math.abs(this.ballVY) < 5 && this.ballHeight === 0 && !this.isThrowing) {
+            this.isThrowing = true;
+            if (this.hitBallObj) this.hitBallObj.setVisible(false);
+            if (this.ballShadow) this.ballShadow.setVisible(false);
+
+            const dist = Phaser.Math.Distance.Between(this.ballGX, this.ballGY, CX, Config.world.centerY);
+            const throwTime = (dist / 650);
+            const timeSinceHit = (this.time.now - this.hitStartTime) / 1000;
+            this.targetRuns = Math.min(3, Math.floor((timeSinceHit + throwTime) / 2.2));
+
+            this._throwBallToStumps(null, 0, () => {
+                this.isThrowing = false;
+                const shotSide = this.ballGX > CX + 20 ? 'OFF' : (this.ballGX < CX - 20 ? 'LEG' : null);
+                this.checkResolveRunning(shotSide);
             });
+        }
+
+        // ── Start Running Trigger ──
+        if (!this.isRunning && dist > 150) {
+            this.isRunning = true;
+            this.runnerProgress = 0;
+            this.runsAttempted = 0;
         }
     }
 }

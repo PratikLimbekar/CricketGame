@@ -5,84 +5,56 @@ This document provides a comprehensive breakdown of the cricket simulator's arch
 ---
 
 ## 1. Core Architecture Overview
-The game is built using **Phaser 3** and follows a modular system-based architecture to separate concerns:
+The game is built using **Phaser 3** and follows a modular system-based architecture:
 
-- **`GameScene.js`**: The orchestrator. Handles the main game loop, physics (gravity, friction), and coordinates between systems.
-- **`Config.js`**: The central brain. Contains all constants, presets, and balancing metrics.
-- **`ShotSystem.js`**: Evaluates timing, stamina, and shot type to determine travel power, altitude, and quality.
-- **`FielderSystem.js`**: Manages 9 AI fielders, tactical presets, chasing logic, and catch probability.
-- **`BallSystem.js`**: Handles the delivery of the ball, including spin, bounce, and visual markers.
-- **`ScoreSystem.js`**: Tracks runs, wickets, overs, match history, and batsman statistics.
-- **`UIScene.js`**: Manages the broadcast-style overlay, minimap, ticker, and timing feedback.
-
----
-
-## 2. Key Metrics & Configuration
-All tunable parameters are located in `src/config.js`.
-
-### ⚾ Ball Physics Metrics
-| Metric | Default | Location | Impact | Effect of Changing |
-| :--- | :--- | :--- | :--- | :--- |
-| `fastSpeedRange` | `380–620` | `ball` | Base speed for fast bowlers. | Higher = harder to time; Lower = easier "tutorial" feel. |
-| `spinSpeedRange` | `320–480` | `ball` | Base speed for spinners. | Spinners give more time but move more horizontally. |
-| `visualBounceScale`| `1.5` | `ball` | Visual arc height during delivery. | Affects how "high" the ball looks vs its true pitch position. |
-| **Ball Speed Cap** | `1200` | `GameScene` | Maximum world speed of a hit ball. | **CRITICAL:** Higher allows "Sixes" to clear boundary. Lower makes boundaries impossible. |
-
-### 🏃 Fielder & Fielding Metrics
-| Metric | Default | Location | Impact | Effect of Changing |
-| :--- | :--- | :--- | :--- | :--- |
-| `speed` | `250` | `fielder` | How fast fielders run to the ball. | Higher = harder to score 2s/3s. Lower = gaps are easier to exploit. |
-| `catchRadius` | `28` | `fielder` | horizontal "reach" for catching. | Higher = "Magnetic" feel where AI catches far balls. Lower = Realistic. |
-| `maxCatchHeight` | `85` | `fielder` | Vertical reach limit (leaping). | **CRITICAL:** Lower makes it easier to "clear" fielders for sixes. |
-| `CHASE_RANGE` | `1200` | `FielderSystem` | Radius at which fielders react. | Lower = fielders "sleep" until the ball is near them. |
-
-### 🕒 Timing & Batting Metrics
-| Metric | Default | Location | Impact | Effect of Changing |
-| :--- | :--- | :--- | :--- | :--- |
-| `perfect` | `0.02` | `timing` | Window for "Perfect" contact (ms). | Extremely tight window. Requires precise reaction. |
-| `earlyLate` | `0.10` | `timing` | Window for "Good" contact. | Affects how much power is lost on slightly off-time shots. |
-| `ground[power]` | `1.0` | `shots` | Multiplier for 'X' shots. | Base power for ground drives. |
-| `lofted[power]` | `1.8` | `shots` | Multiplier for 'C' shots. | Base power for lofted hits. |
+- **`GameScene.js`**: The orchestrator. Handles physics, automatic predetermined running, 8-directional technical bat animations, and match flow.
+- **`Config.js`**: Central brain for balancing and constants.
+- **`ShotSystem.js`**: Evaluates timing with a steep exponential penalty curve (`pow(2.8)`). Features an explicit stump-range check for "Bowled" outcomes.
+- **`FielderSystem.js`**: AI fielders with predictive interception.
+- **`ScoreSystem.js`**: Tracks scores, wickets, overs, and individual batsman stamina.
+- **`UIScene.js`**: Broadcast overlay, Runner PiP, and scorecard.
 
 ---
 
-## 3. Gameplay Systems Deep-Dive
+## 2. Advanced Stamina Management
+Both the **Striker** and **Non-Striker** maintain individual stamina values which directly influence shot power and timing window precision.
 
-### 🛡️ Predictive AI Fielding & Interception
-The AI is no longer "blindly following" the ball. It now uses **trajectory prediction**:
-1.  **Interception Point:** Fielders calculate where the ball will be in ~0.7 seconds based on its velocity.
-2.  **Landing Zone:** If the ball is airborne, fielders estimate the landing coordinate using the ball's vertical velocity and gravity (`t = 2*vZ/g`) and race directly to that spot.
-3.  **Fumble & Stun:** If a catch is dropped, the fielder is **stunned for 0.5 seconds**. During this time, they stop chasing, allowing the user to capitalize on the mistake.
-
-### 🧤 Advanced Catching & Altitude
-Catching logic factors in both horizontal reach and vertical height:
-- **Chipped Ground Shots:** Ground strokes (X) are no longer 100% safe. If timed poorly with high stamina, they can become "chipped" (slightly airborne), creating catching opportunities for the infield.
-- **Altitude Safety Check:** If `ballHeight > maxCatchHeight`, the fielder cannot catch it. This rewards high-power lofted hits that clear the infield.
-- **Probability:** The chance of a successful catch decreases as the ball speed increases. High-speed "hot" shots are frequently fumbled.
-
-### 🚀 Six-Hitting Mechanics
-A "Six" is a rare reward for high stamina and elite timing:
-- **The 1.6x Power Boost:** Located in `ShotSystem.js`, this boost is applied if `Stamina > 85%` and timing is `Perfect/Good`. It multiplies the final travel power by **1.6x** to ensure the ball clears the 950px boundary.
-- **Reduced Air Resistance:** Airborne balls carry their momentum significantly better than balls rolling on the turf.
+- **Stamina Depletion:** 
+    *   **Lofted Shots:** -30 Stamina.
+    *   **Ground Strokes:** 0 Stamina (No depletion).
+    *   **Defensive Blocks:** +15 Stamina (Momentary rest).
+- **Stamina Recovery:** The non-striker end recovers **15 stamina points** for every ball processed.
+- **Cap:** Stamina is strictly capped at a maximum of 100.
+- **Tactical Strategy:** Use strike rotation (singles/threes) to move tired batsmen to the non-striker end for rapid recovery.
 
 ---
 
-## 4. UI & Information Display
+## 3. Technical Shot Animations (Right-Handed Batsman - RHB)
 
-### 📺 Broadcast Overlay (UIScene)
-- **Strike Indicator:** The `►` pointer in the top-left panel now correctly points to the **Striker** (the batsman currently facing the ball). The non-striker is marked with a subtle `•`.
-- **Equation Ticker (Bottom):** Displays Score, Overs, CRR, RRR, and the specific match equation (Runs needed vs Balls left).
-- **Timing Feedback:** Instant visual confirmation of timing quality on the bottom right.
+The batting system uses professional 8-directional mapping for a Right-Handed Batsman.
+
+| Hit Direction (Input) | Shot Name | Mechanical Description |
+| :--- | :--- | :--- |
+| **UP** | Straight Drive | Vertical bat swing through the line (Down the ground). |
+| **TOP RIGHT / RIGHT** | Square Cut | Horizontal cross-batted slash moving from right to left through the off-side. |
+| **BOTTOM RIGHT** | Cover Drive | High-elbow technical vertical drive through the off-side. |
+| **BOTTOM LEFT** | Lofted Shot | Slanted explosive arc moving towards the leg-side. |
+| **LEFT** | Pull Shot | Horizontal "across-the-line" swipe to the leg-side. |
+| **TOP LEFT** | Sweep Shot | Low-profile rolling wrist rotation towards fine-leg. |
+
+---
+
+## 4. Automatic Predetermined Running & Scoring
+- **Predetermined Logic:** `Total Runs = floor((Ball Time + Return Time) / 2.2s)`.
+- **Safety Protocol:** Batsmen will not complete a run if the fielder return time is too short; they will turn back and stay at the safe crease.
+- **Dot Ball Rule:** Hits that don't allow for a full 2.2-second run-cycle result in a "Dot Ball" overlay.
 
 ---
 
-## 5. Developer Tuning Guide
-Want to adjust the game? Use these variables:
-
-- **Fielder Interception:** Adjust `lookAhead` in `FielderSystem.js` to make fielders anticipate more or less.
-- **Boundary Clearance:** Tune the `1.6` multiplier in `ShotSystem.js` or the speed cap in `GameScene.js`.
-- **Chipped Shot Frequency:** Adjust the `(1 - timingAccuracy) * 0.45` weight in `ShotSystem.js`.
-- **Fielder Speed:** Modify `Config.fielder.speed`.
+## 5. Balancing & Physics Tuning
+- **Fielding AI:** Fielders are fast (Speed: 300) and cover a wide area (Radius: 60), but have a narrow catch window (Radius: 18), rewarding precise placement.
+- **Spin Bowling:** Moderate spin factors (0.12 - 0.18) and controlled speeds (270 - 430) provide a tactical challenge for timing.
+- **Timing:** Steep penalty curve (pow 2.8) ensures that only well-timed shots reach the boundary.
 
 ---
-*Documentation Version: 2.2 (Predictive AI & UI Refinement Update)*
+*Documentation Version: 2.10 (explicit Bowling Logic & Balance Update)*

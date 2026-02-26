@@ -84,7 +84,7 @@ export class BallSystem {
             const range = speedRangeOverride || Config.ball.spinSpeedRange;
             this.speed = range.min + Math.random() * (range.max - range.min);
             this.targetX = Config.world.centerX + (Math.random() * 60 - 30); // Wider line for spin
-            this.spinFactor = (Math.random() > 0.5 ? 1 : -1) * (0.24 + Math.random() * 0.12);
+            this.spinFactor = (Math.random() > 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.06);
         }
 
         this.isDelivered = true;

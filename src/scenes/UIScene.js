@@ -16,12 +16,14 @@ export default class UIScene extends Phaser.Scene {
         this.createBatsmanPanel();
         this.createTimingMeter();
         this.createMinimap();
+        this.createRunnerPiP(); // New PiP for running
         this.createScorecardOverlay();
         this.createOverlayText();
 
         this.gameScene.events.on('updateUI', this.updateUI, this);
         this.gameScene.events.on('showOverlay', this.showOverlay, this);
         this.gameScene.events.on('updateMinimap', this.updateMinimap, this);
+        this.gameScene.events.on('updateRunnerPiP', this.updateRunnerPiP, this);
         this.gameScene.events.on('showOverScorecard', this.showOverScorecard, this);
         this.gameScene.events.on('hideOverScorecard', this.hideOverScorecard, this);
         this.gameScene.events.on('showTiming', this.showTimingFeedback, this);
@@ -124,7 +126,6 @@ export default class UIScene extends Phaser.Scene {
             fontSize: '22px', fill: '#ffd700', fontStyle: 'bold'
         }).setOrigin(0.5).setVisible(false);
     }
-
     createMinimap() {
         this.minimapContainer = this.add.container(710, 80);
         const outer = this.add.circle(0, 0, 70, 0x0a192f, 0.6).setStrokeStyle(2, 0xffffff, 0.3);
@@ -135,6 +136,49 @@ export default class UIScene extends Phaser.Scene {
         this.minimapBall = this.add.circle(0, 0, 3.5, 0xff2222).setVisible(false).setDepth(1);
         this.minimapBall.setStrokeStyle(1, 0xffffff);
         this.minimapContainer.add(this.minimapBall);
+    }
+
+    createRunnerPiP() {
+        // Picture-in-Picture for Running between wickets
+        this.runnerPiP = this.add.container(400, 100).setVisible(false);
+        const bg = this.add.graphics()
+            .fillStyle(0x0a192f, 0.7)
+            .fillRoundedRect(-100, -25, 200, 50, 10)
+            .lineStyle(2, 0xffffff, 0.2)
+            .strokeRoundedRect(-100, -25, 200, 50, 10);
+
+        // Mini pitch line
+        const pitch = this.add.graphics()
+            .lineStyle(3, 0xe2c695, 0.8)
+            .lineBetween(-70, 0, 70, 0);
+
+        // Crease markers
+        const c1 = this.add.rectangle(-70, 0, 2, 12, 0xffffff);
+        const c2 = this.add.rectangle(70, 0, 2, 12, 0xffffff);
+
+        // Batsmen dots
+        this.runner1 = this.add.circle(-70, 0, 5, 0x1a73e8).setStrokeStyle(1, 0xffffff);
+        this.runner2 = this.add.circle(70, 0, 5, 0xe67e22).setStrokeStyle(1, 0xffffff);
+
+        this.runningText = this.add.text(0, 15, 'RUNNING...', {
+            fontSize: '10px', fill: '#ffd700', fontStyle: 'bold'
+        }).setOrigin(0.5, 0);
+
+        this.runnerPiP.add([bg, pitch, c1, c2, this.runner1, this.runner2, this.runningText]);
+    }
+
+    updateRunnerPiP(progress, isRunning) {
+        this.runnerPiP.setVisible(isRunning);
+        if (!isRunning) return;
+
+        // progress is 0 to 1
+        const startX = -70;
+        const endX = 70;
+
+        // Runner 1 starts at -70, moves to 70
+        this.runner1.x = startX + (endX - startX) * progress;
+        // Runner 2 starts at 70, moves to -70
+        this.runner2.x = endX - (endX - startX) * progress;
     }
 
     createScorecardOverlay() {

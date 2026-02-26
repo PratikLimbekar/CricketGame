@@ -62,7 +62,12 @@ export class ShotSystem {
         let outcome = 'Miss';
 
         // Does the ball trajectory hit the stumps if missed?
-        const hitsStumps = Math.abs(ballPos.x - Config.world.centerX) <= (7.5 + Config.ball.radius);
+        const stumpWidth = 15;
+        const hitZone = (stumpWidth / 2) + Config.ball.radius;
+        const leftEdge = Config.world.centerX - hitZone;
+        const rightEdge = Config.world.centerX + hitZone;
+
+        const hitsStumps = ballPos.x >= leftEdge && ballPos.x <= rightEdge;
 
         // If aim is wrong OR ball is too far away → immediate miss / bowled
         if (!isAimingCorrectly || distSq > maxReach) {
@@ -102,14 +107,15 @@ export class ShotSystem {
         const staminaModifier = Math.max(0.2, (currentStamina / 100) * 1.1);
 
         // Core quality formula: timing × shot_base_power × stamina_scale
-        // We use a non-linear scale for timing accuracy to reward perfect timing more.
-        const timingWeight = Math.pow(timingAccuracy, 1.5);
+        // We use a MUCH steeper non-linear scale (pow 2.8) to punish off-timing.
+        // This ensures "Early" hits (0.75) lose ~55% power compared to Perfect.
+        const timingWeight = Math.pow(timingAccuracy, 2.8);
         const shotQuality = timingWeight * shotConfig.power * staminaModifier;
 
         // Stamina cost/gain
         let staminaChange = 0;
-        if (shotData.type === 'lofted') staminaChange = -25;
-        else if (shotData.type === 'ground') staminaChange = -5;
+        if (shotData.type === 'lofted') staminaChange = -30;
+        else if (shotData.type === 'ground') staminaChange = 0;
         else if (shotData.type === 'defense') staminaChange = 15;
 
         // ── Outcome thresholds ──────────────────────────────────────────────────

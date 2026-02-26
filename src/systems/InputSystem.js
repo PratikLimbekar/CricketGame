@@ -23,8 +23,9 @@ export class InputSystem {
         if (this.keys.UP.isDown) dirY = -1;
         else if (this.keys.DOWN.isDown) dirY = 1;
 
+        // Default to STRAIGHT (Up) if no direction is held
         if (dirX === 0 && dirY === 0) {
-            dirY = 1;
+            dirY = -1;
         }
 
         this.scene.events.emit('shotAttempt', { type, direction: { x: dirX, y: dirY } });

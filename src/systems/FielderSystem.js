@@ -81,6 +81,7 @@ export class FielderSystem {
         preset.forEach(fPos => {
             const fielder = this.scene.add.circle(fPos.x, fPos.y, 9, 0x1a6bcc);
             fielder.setStrokeStyle(2, 0xffffff);
+            fielder.setDepth(5);
             fielder.name = fPos.name;
             fielder.isDeep = fPos.isDeep || false;
             fielder.originX = fPos.x;
