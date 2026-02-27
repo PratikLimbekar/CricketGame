@@ -29,6 +29,12 @@ export class BallSystem {
         this.trajectory = { x: 0, y: 0 }; // Normalised per-pixel movement vector
         this.bowlerType = 'Fast';      // 'Fast' | 'Spin'
         this.spinFactor = 0;           // Lateral drift added to trajectory.x on bounce (Spin only)
+
+        // New Z-axis physics properties
+        this.ballHeight = 0;
+        this.ballVelZ = 0;
+        this.groundX = 0;
+        this.groundY = 0;
     }
 
     /**
@@ -67,11 +73,18 @@ export class BallSystem {
      */
     deliver(speedRangeOverride = null, bowlerType = 'Fast') {
         const startX = Config.world.centerX + (Math.random() * 20 - 10);
-        this.ball.setPosition(startX, Config.pitch.spawnY);
+        this.groundX = startX;
+        this.groundY = Config.pitch.spawnY;
+        this.ball.setPosition(startX, Config.pitch.spawnY); // Placeholder visual pos
         this.ball.setVisible(true);
         this.ball.setScale(1);
 
         this.bowlerType = bowlerType;
+
+        // Reset state
+        this.isDelivered = true;
+        this.hasBounced = false;
+        this.isResolved = false;
 
         this.bounceY = Config.pitch.spawnY - (180 + Math.random() * 140); // Slightly more varied length
 
@@ -87,9 +100,8 @@ export class BallSystem {
             this.spinFactor = (Math.random() > 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.06);
         }
 
-        this.isDelivered = true;
-        this.hasBounced = false;
-        this.isResolved = false;
+        // Apply Difficulty Modifier
+        this.speed *= Config.difficulty.currentSettings.ballSpeedMult;
 
         // Trajectory vector: normalised so one step moves (x, y) proportionally.
         // y is always -1 (ball moves up-screen toward batsman crease).
@@ -98,6 +110,17 @@ export class BallSystem {
             x: (this.targetX - startX) / Math.abs(totalYDist), // lateral drift per px of Y
             y: -1                                               // always moves toward batsman
         };
+
+        // ── Height Physics Initialization ────────────────────────
+        this.ballHeight = Config.physics.bowlerReleaseHeight;
+
+        // Time to reach bounce point: distance / Y speed
+        const tToBounce = (this.groundY - this.bounceY) / this.speed;
+
+        // v_iz = (h_f - h_i - 0.5 * g * t^2) / t
+        // h_f is 0 at bounce.
+        const g = Config.physics.gravity;
+        this.ballVelZ = (0 - this.ballHeight + 0.5 * g * tToBounce * tToBounce) / tToBounce;
 
         // Pre-calculate where the ball will pitch and show the marker there
         const bounceDistY = Config.pitch.spawnY - this.bounceY;
@@ -116,55 +139,64 @@ export class BallSystem {
     update(time, delta) {
         if (!this.isDelivered || this.isResolved) return;
 
-        // Advance ball by speed × time (pixels-per-frame)
-        const distance = (this.speed * delta) / 1000;
-        this.ball.x += this.trajectory.x * distance; // horizontal drift
-        this.ball.y += this.trajectory.y * distance; // always upward (−Y)
+        const dt = delta / 1000;
+
+        // Advance ground position by speed × time
+        const distance = this.speed * dt;
+        this.groundX += this.trajectory.x * distance;
+        this.groundY += this.trajectory.y * distance;
+
+        // Update Height (Z-axis)
+        this.ballVelZ -= Config.physics.gravity * dt;
+        this.ballHeight += this.ballVelZ * dt;
 
         // ── Bounce ──────────────────────────────────────────────────────────────
-        // When the ball reaches its pitched Y coordinate for the first time:
-        if (this.ball.y <= this.bounceY && !this.hasBounced) {
-            this.hasBounced = true;
-            this.pitchMarker.setVisible(false); // hide marker once ball has pitched
+        // Check for ground impact at OR BEFORE the bounce point
+        if (this.ballHeight <= 0) {
+            this.ballHeight = 0;
 
-            // Spin deviation: add lateral drift to trajectory after pitching
-            if (this.bowlerType === 'Spin') {
-                this.trajectory.x += this.spinFactor;
+            if (!this.hasBounced) {
+                this.hasBounced = true;
+                this.pitchMarker.setVisible(false);
+
+                // Apply spin deviation
+                if (this.bowlerType === 'Spin') {
+                    this.trajectory.x += this.spinFactor;
+                }
+
+                // Bounce restitution
+                this.ballVelZ = Math.abs(this.ballVelZ) * Config.physics.ballRestitution;
+            } else {
+                // Secondary bounces
+                this.ballVelZ = Math.abs(this.ballVelZ) * 0.3;
+                if (this.ballVelZ < 20) this.ballVelZ = 0;
             }
         }
 
         // ── Line clamp ───────────────────────────────────────────────────────────
-        // Hard cap on lateral position: ball can never drift beyond batsman's reach.
-        // Prevents extreme spin or random variance making the ball unhittable.
         const maxBallX = Config.world.centerX + Config.batsman.reach + 10;
         const minBallX = Config.world.centerX - Config.batsman.reach - 10;
-        this.ball.x = Phaser.Math.Clamp(this.ball.x, minBallX, maxBallX);
+        this.groundX = Phaser.Math.Clamp(this.groundX, minBallX, maxBallX);
 
-        // Once clamped, zero out horizontal drift so it doesn't keep pushing against the wall
-        if (this.ball.x === maxBallX || this.ball.x === minBallX) {
+        if (this.groundX === maxBallX || this.groundX === minBallX) {
             this.trajectory.x = 0;
         }
 
-        // ── Size / height illusion ───────────────────────────────────────────────
-        // Scale the ball sprite to simulate a simple perspective projection:
-        //   Larger when at bowler end (far from camera), slightly smaller at crease.
-        let heightScale = 1;
-        if (this.ball.y > this.bounceY) {
-            // Pre-bounce: ball appears to shrink as it approaches pitch (top-down illusion)
-            heightScale = 1 + ((this.ball.y - this.bounceY) / (Config.pitch.spawnY - this.bounceY)) * 0.5;
-        } else {
-            // Post-bounce: slight scale-up for the 'shooting off the pitch' feel
-            const distFromBounce = this.bounceY - this.ball.y;
-            heightScale = 1 + (distFromBounce / (this.bounceY - Config.pitch.creaseY)) * 0.2;
-        }
+        // ── Visual update ────────────────────────────────────────────────────────
+        // Perspective: ball Y visual = ground Y - (height * 0.5)
+        this.ball.x = this.groundX;
+        this.ball.y = this.groundY - (this.ballHeight * 0.5);
+
+        // Visual scale: ball gets slightly larger as it comes closer to user (optional, but keep for depth)
+        // Let's make it 1.0 baseline plus a height bonus
+        const heightScale = 1 + (this.ballHeight / 200);
         this.ball.setScale(heightScale);
 
         // ── Passed stumps ────────────────────────────────────────────────────────
-        // If the ball passes the batsman crease without being hit, fire `ballPassed`.
-        if (this.ball.y < Config.pitch.stumpsY - 20 && !this.isResolved) {
+        if (this.groundY < Config.pitch.stumpsY - 20 && !this.isResolved) {
             this.isResolved = true;
             this.pitchMarker.setVisible(false);
-            this.scene.events.emit('ballPassed'); // triggers no-shot / dot-ball / bowled check
+            this.scene.events.emit('ballPassed');
         }
     }
 
@@ -177,14 +209,20 @@ export class BallSystem {
         this.ball.setVisible(false);
         this.pitchMarker.setVisible(false);
         this.ball.setPosition(Config.world.centerX, Config.pitch.spawnY);
+        this.ballHeight = 0;
+        this.ballVelZ = 0;
     }
 
     /**
      * Returns the current world position of the ball.
      * Used by GameScene to check contact with the batsman.
-     * @returns {{ x: number, y: number }}
+     * @returns {{ x: number, y: number, z: number }}
      */
-    getPostion() {
-        return { x: this.ball.x, y: this.ball.y };
+    getPosition() {
+        return {
+            x: this.groundX,
+            y: this.groundY,
+            z: this.ballHeight
+        };
     }
 }

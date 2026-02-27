@@ -55,6 +55,11 @@ The batting system uses professional 8-directional mapping for a Right-Handed Ba
 - **Fielding AI:** Fielders are fast (Speed: 300) and cover a wide area (Radius: 60), but have a narrow catch window (Radius: 18), rewarding precise placement.
 - **Spin Bowling:** Moderate spin factors (0.12 - 0.18) and controlled speeds (270 - 430) provide a tactical challenge for timing.
 - **Timing:** Steep penalty curve (pow 2.8) ensures that only well-timed shots reach the boundary.
+- **AI Fielding Dynamism (v3.0):** 
+    *   **Heat Map Memory:** High interpolation (0.6) ensures the AI reacts to patterns within 2-3 balls.
+    *   **Adaptive Drifting:** Fielders drift laterally towards hot-zones with high sensitivity (0.5 factor) to block gaps.
+    *   **Proactive Boundary Plays:** Reduced thresholds (0.68 in Powerplay, 0.55 in Middle) trigger deep fielding shifts much sooner.
+    *   **Snappy Response:** 700ms movement tweens for more reactive field shifts.
 
 ---
-*Documentation Version: 2.10 (explicit Bowling Logic & Balance Update)*
+*Documentation Version: 3.0 (AI Fielding Dynamism & Difficulty Overhaul)*

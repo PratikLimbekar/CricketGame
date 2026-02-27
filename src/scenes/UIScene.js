@@ -16,9 +16,13 @@ export default class UIScene extends Phaser.Scene {
         this.createBatsmanPanel();
         this.createTimingMeter();
         this.createMinimap();
-        this.createRunnerPiP(); // New PiP for running
+        this.createRunnerPiP();
         this.createScorecardOverlay();
+        this.createWicketCard();
+        this.createMilestoneOverlay();
         this.createOverlayText();
+
+        this.scorecardPage = 'SUMMARY'; // SUMMARY or BATTING
 
         this.gameScene.events.on('updateUI', this.updateUI, this);
         this.gameScene.events.on('showOverlay', this.showOverlay, this);
@@ -27,8 +31,15 @@ export default class UIScene extends Phaser.Scene {
         this.gameScene.events.on('showOverScorecard', this.showOverScorecard, this);
         this.gameScene.events.on('hideOverScorecard', this.hideOverScorecard, this);
         this.gameScene.events.on('showTiming', this.showTimingFeedback, this);
+        this.gameScene.events.on('showWicketCard', this.showWicketCard, this);
+        this.gameScene.events.on('hideWicketCard', this.hideWicketCard, this);
+        this.gameScene.events.on('showMilestone', this.showMilestone, this);
+
+        this.input.keyboard.on('keydown-LEFT', () => this.toggleScorecardPage('SUMMARY'));
+        this.input.keyboard.on('keydown-RIGHT', () => this.toggleScorecardPage('BATTING'));
 
         this.updateUI();
+        this.updateMinimap();
     }
 
     createTicker() {
@@ -192,15 +203,112 @@ export default class UIScene extends Phaser.Scene {
             fontSize: '24px', fill: '#ffd700', fontStyle: 'bold'
         }).setOrigin(0.5);
 
+        // Container for Summary
+        this.summaryContent = this.add.container(0, 0);
         this.scorecardBody = this.add.text(0, -100, '', {
             fontSize: '16px', fill: '#ffffff', align: 'center', lineSpacing: 10
         }).setOrigin(0.5, 0);
+        this.summaryContent.add(this.scorecardBody);
+
+        // Container for Batting Card
+        this.battingContent = this.add.container(0, 0).setVisible(false);
+        this.battingTable = this.add.text(0, -115, '', {
+            fontSize: '13px', fill: '#ffffff', lineSpacing: 5, fontStyle: 'bold'
+        }).setOrigin(0.5, 0);
+
+        this.battingContent.add([this.battingTable]);
+
+        this.scorecardNav = this.add.text(0, 115, 'BATTING CARD ►', {
+            fontSize: '12px', fill: '#ffd700', fontStyle: 'bold'
+        }).setOrigin(0.5);
 
         this.scorecardContinue = this.add.text(0, 150, 'PRESS SPACE TO CONTINUE', {
             fontSize: '14px', fill: '#ffd700', fontStyle: 'bold'
         }).setOrigin(0.5);
 
-        this.scorecardOverlay.add([bg, this.scorecardTitle, this.scorecardBody, this.scorecardContinue]);
+        this.scorecardOverlay.add([bg, this.scorecardTitle, this.summaryContent, this.battingContent, this.scorecardNav, this.scorecardContinue]);
+    }
+
+    createMilestoneOverlay() {
+        this.milestoneOverlay = this.add.container(400, 200).setVisible(false).setDepth(200);
+        const bg = this.add.graphics()
+            .fillStyle(0x000000, 0.85)
+            .fillRect(-400, -50, 800, 100);
+
+        this.milestoneText = this.add.text(0, 0, '', {
+            fontSize: '32px', fill: '#ffd700', fontStyle: 'bold', stroke: '#000000', strokeThickness: 4
+        }).setOrigin(0.5);
+
+        this.milestoneSub = this.add.text(0, 35, '', {
+            fontSize: '16px', fill: '#ffffff', fontStyle: 'bold'
+        }).setOrigin(0.5);
+
+        this.milestoneOverlay.add([bg, this.milestoneText, this.milestoneSub]);
+    }
+
+    showMilestone(batsman) {
+        this.milestoneText.setText(`${batsman.score} REACHED!`);
+        this.milestoneSub.setText(`${batsman.name.toUpperCase()} • ${batsman.balls} BALLS`);
+
+        this.milestoneOverlay.setVisible(true).setAlpha(0).setScale(1.5);
+        this.tweens.add({
+            targets: this.milestoneOverlay,
+            alpha: 1,
+            scale: 1,
+            duration: 500,
+            ease: 'Back.easeOut'
+        });
+
+        this.time.delayedCall(3000, () => {
+            this.tweens.add({
+                targets: this.milestoneOverlay,
+                alpha: 0,
+                duration: 500,
+                onComplete: () => this.milestoneOverlay.setVisible(false)
+            });
+        });
+    }
+
+    toggleScorecardPage(page) {
+        if (!this.scorecardOverlay.visible) return;
+        this.scorecardPage = page;
+        this.updateScorecardView();
+    }
+
+    updateScorecardView() {
+        const isBatting = this.scorecardPage === 'BATTING';
+        this.summaryContent.setVisible(!isBatting);
+        this.battingContent.setVisible(isBatting);
+        this.scorecardTitle.setText(isBatting ? 'BATTING CARD' : 'MATCH SUMMARY');
+
+        this.scorecardNav.setText(isBatting ? '◄ SUMMARY' : 'BATTING CARD ►');
+
+        if (isBatting) {
+            this.renderBattingCard();
+        }
+    }
+
+    renderBattingCard() {
+        const players = this.scoreSystem.battingCard;
+        let table = 'PLAYER            R    B    4s   6s   SR\n';
+        table += '--------------------------------------------\n';
+
+        players.forEach(p => {
+            const name = p.name.padEnd(16, ' ').substring(0, 16);
+
+            if (p.isDNB) {
+                table += `${name}  (Yet to Bat)\n`;
+            } else {
+                const r = p.score.toString().padStart(4, ' ');
+                const b = p.balls.toString().padStart(4, ' ');
+                const f = p.fours.toString().padStart(4, ' ');
+                const s = p.sixes.toString().padStart(4, ' ');
+                const sr = (p.balls > 0 ? (p.score / p.balls * 100) : 0).toFixed(1).padStart(6, ' ');
+                table += `${name}  ${r} ${b} ${f} ${s} ${sr}\n`;
+            }
+        });
+
+        this.battingTable.setText(table);
     }
 
     updateUI() {
@@ -280,8 +388,15 @@ export default class UIScene extends Phaser.Scene {
         }
     }
 
-    showOverScorecard(ballHistory, overNumber) {
-        this.scorecardTitle.setText(`END OF OVER ${overNumber}`);
+    showOverScorecard(ballHistory, overNumber, isFinal = false) {
+        if (isFinal) {
+            const won = this.scoreSystem.isGameWon();
+            this.scorecardTitle.setText(won ? 'VICTORY!' : 'MATCH OVER');
+            this.scorecardContinue.setText('PRESS SPACE TO PLAY AGAIN');
+        } else {
+            this.scorecardTitle.setText(`END OF OVER ${overNumber}`);
+            this.scorecardContinue.setText('PRESS SPACE TO CONTINUE');
+        }
 
         const balls = (ballHistory || []).map(b => b === 'W' ? 'W' : `${b}`).join('  ');
         const overTotal = (ballHistory || []).reduce((sum, b) => sum + (b === 'W' ? 0 : (typeof b === 'number' ? b : 0)), 0);
@@ -299,10 +414,83 @@ export default class UIScene extends Phaser.Scene {
 
         this.scorecardBody.setText(lines.join('\n'));
         this.scorecardOverlay.setVisible(true);
+        this.scorecardPage = 'SUMMARY';
+        this.updateScorecardView();
     }
 
     hideOverScorecard() {
         this.scorecardOverlay.setVisible(false);
+    }
+
+    createWicketCard() {
+        // Centred dismissal card, hidden by default
+        this.wicketCard = this.add.container(400, 270).setVisible(false).setDepth(100);
+
+        const W = 340, H = 200;
+        const bg = this.add.graphics();
+        bg.fillStyle(0x0a0a1a, 0.94).fillRoundedRect(-W / 2, -H / 2, W, H, 14);
+        bg.lineStyle(2, 0xd4af37, 0.9).strokeRoundedRect(-W / 2, -H / 2, W, H, 14);
+        bg.lineStyle(1, 0xffffff, 0.08).strokeRoundedRect(-W / 2 + 4, -H / 2 + 4, W - 8, H - 8, 11);
+
+        const redBar = this.add.graphics();
+        redBar.fillStyle(0xcc2233, 1).fillRoundedRect(-W / 2, -H / 2, W, 36, { tl: 14, tr: 14, bl: 0, br: 0 });
+
+        this.wcHeader = this.add.text(0, -H / 2 + 18, 'WICKET!', {
+            fontSize: '15px', fill: '#ffffff', fontStyle: 'bold', letterSpacing: 4
+        }).setOrigin(0.5);
+
+        this.wcName = this.add.text(0, -H / 2 + 58, '', {
+            fontSize: '20px', fill: '#ffd700', fontStyle: 'bold'
+        }).setOrigin(0.5);
+
+        this.wcDismissal = this.add.text(0, -H / 2 + 82, '', {
+            fontSize: '13px', fill: '#a0aec0'
+        }).setOrigin(0.5);
+
+        this.wcStats = this.add.text(0, -H / 2 + 118, '', {
+            fontSize: '15px', fill: '#ffffff', align: 'center', lineSpacing: 6
+        }).setOrigin(0.5);
+
+        this.wcSR = this.add.text(0, -H / 2 + 158, '', {
+            fontSize: '13px', fill: '#a0aec0'
+        }).setOrigin(0.5);
+
+        this.wicketCard.add([bg, redBar, this.wcHeader, this.wcName, this.wcDismissal, this.wcStats, this.wcSR]);
+    }
+
+    showWicketCard(batsman, reason) {
+        if (!batsman) return;
+        const sr = batsman.balls > 0 ? ((batsman.score / batsman.balls) * 100).toFixed(1) : '0.0';
+
+        this.wcName.setText(batsman.name.toUpperCase());
+        this.wcDismissal.setText(reason || 'OUT');
+        this.wcStats.setText(`${batsman.score} (${batsman.balls})     4s: ${batsman.fours || 0}     6s: ${batsman.sixes || 0}`);
+        this.wcSR.setText(`STRIKE RATE: ${sr}`);
+
+        this.wicketCard.setAlpha(0).setVisible(true);
+        this.tweens.add({
+            targets: this.wicketCard,
+            alpha: 1,
+            duration: 350,
+            ease: 'Back.easeOut'
+        });
+
+        // Auto-hide after 4 seconds
+        if (this._wcTimer) this._wcTimer.remove();
+        this._wcTimer = this.time.delayedCall(4000, () => {
+            this.hideWicketCard();
+        });
+    }
+
+    hideWicketCard() {
+        if (!this.wicketCard.visible) return;
+        if (this._wcTimer) { this._wcTimer.remove(); this._wcTimer = null; }
+        this.tweens.add({
+            targets: this.wicketCard,
+            alpha: 0,
+            duration: 300,
+            onComplete: () => this.wicketCard.setVisible(false)
+        });
     }
 
     updateMinimap(ballPos) {

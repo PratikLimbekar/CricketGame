@@ -7,47 +7,81 @@ export class ScoreSystem {
         this.overs = 0;
         this.ballsInOver = 0;
 
-        this.squadIndex = 2;
-        this.striker = { ...Config.squad[0], score: 0, balls: 0, fours: 0, sixes: 0, stamina: 100 };
-        this.nonStriker = { ...Config.squad[1], score: 0, balls: 0, fours: 0, sixes: 0, stamina: 100 };
+        // Track all batsmen for the full scorecard
+        this.battingCard = Config.squad.map(player => ({
+            ...player,
+            score: 0,
+            balls: 0,
+            fours: 0,
+            sixes: 0,
+            stamina: 100,
+            out: false,
+            dismissal: '',
+            isDNB: true, // Did Not Bat
+            shots: [], // For Wagon Wheel: { angle: rad, runs: int }
+            lastMilestone: 0
+        }));
+
+        this.strikerIndex = 0;
+        this.nonStrikerIndex = 1;
+
+        this.battingCard[0].isDNB = false;
+        this.battingCard[1].isDNB = false;
 
         this.history = [];
         this.overHistory = [];
         this.overJustCompleted = false;
 
         this.targetScore = Math.floor(Config.game.maxOvers * (8 + Math.random() * 4));
-
-        // Track last few shots for AI fielding (Off-side vs Leg-side)
-        // Values: 'OFF' or 'LEG'
         this.shotHistory = [];
     }
 
-    recordBall(runs, isWicket = false, shotDirection = null) {
-        this.striker.balls += 1;
+    get striker() { return this.battingCard[this.strikerIndex]; }
+    get nonStriker() { return this.battingCard[this.nonStrikerIndex]; }
 
-        // Increase non-striker stamina by 5 points for each ball the striker plays
+    recordBall(runs, isWicket = false, shotDirection = null, shotAngle = null) {
+        const batsman = this.striker;
+        batsman.balls += 1;
+
+        // Increase non-striker stamina
         this.nonStriker.stamina = Math.min(100, this.nonStriker.stamina + 15);
-
         this.overJustCompleted = false;
 
         if (shotDirection) {
             this.shotHistory.push(shotDirection);
-            if (this.shotHistory.length > 4) this.shotHistory.shift(); // Keep last 4 shots
+            if (this.shotHistory.length > 4) this.shotHistory.shift();
         }
 
         if (isWicket) {
             this.wickets += 1;
+            batsman.out = true;
+            batsman.dismissal = 'Out'; // Can be refined later (Caught, Bowled)
             this.history.push('W');
-            if (this.wickets < 10 && this.squadIndex < Config.squad.length) {
-                this.striker = { ...Config.squad[this.squadIndex], score: 0, balls: 0, fours: 0, sixes: 0, stamina: 100 };
-                this.squadIndex++;
+
+            // Bring in next batsman
+            const nextIdx = Math.max(this.strikerIndex, this.nonStrikerIndex) + 1;
+            if (this.wickets < 10 && nextIdx < this.battingCard.length) {
+                this.strikerIndex = nextIdx;
+                this.striker.isDNB = false;
             }
         } else {
             this.score += runs;
-            this.striker.score += runs;
-            if (runs === 4) this.striker.fours += 1;
-            if (runs === 6) this.striker.sixes += 1;
+            batsman.score += runs;
+            if (runs === 4) batsman.fours += 1;
+            if (runs === 6) batsman.sixes += 1;
             this.history.push(runs);
+
+            // Record shot for Wagon Wheel
+            if (shotAngle !== null && runs > 0) {
+                batsman.shots.push({ angle: shotAngle, runs: runs });
+            }
+
+            // Milestone Check
+            if (batsman.score >= batsman.lastMilestone + 50) {
+                batsman.lastMilestone = Math.floor(batsman.score / 50) * 50;
+                // GameScene will listen for this if we emit or return a flag
+                this.lastMilestoneBatsman = batsman;
+            }
 
             if (runs % 2 !== 0) {
                 this.rotateStrike();
@@ -66,9 +100,9 @@ export class ScoreSystem {
     }
 
     rotateStrike() {
-        const temp = this.striker;
-        this.striker = this.nonStriker;
-        this.nonStriker = temp;
+        const temp = this.strikerIndex;
+        this.strikerIndex = this.nonStrikerIndex;
+        this.nonStrikerIndex = temp;
     }
 
     isGameOver() {

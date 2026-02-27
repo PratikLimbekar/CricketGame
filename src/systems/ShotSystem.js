@@ -68,10 +68,11 @@ export class ShotSystem {
         const rightEdge = Config.world.centerX + hitZone;
 
         const hitsStumps = ballPos.x >= leftEdge && ballPos.x <= rightEdge;
+        const belowStumps = (ballPos.z || 0) <= Config.physics.stumpsHeight; // Height check for stumps
 
         // If aim is wrong OR ball is too far away → immediate miss / bowled
         if (!isAimingCorrectly || distSq > maxReach) {
-            if (hitsStumps) outcome = 'Bowled';
+            if (hitsStumps && belowStumps) outcome = 'Bowled';
             return {
                 quality: 0,
                 timingRating: 'Miss!',
@@ -85,14 +86,15 @@ export class ShotSystem {
         // ── Timing quality bands ─────────────────────────────────────────────────
         let timingAccuracy = 0;
         let timingRating = '';
+        const diffSettings = Config.difficulty.currentSettings;
 
-        if (timingDiff <= Config.timing.perfect) {
+        if (timingDiff <= Config.timing.perfect * diffSettings.timingWindowMult) {
             timingAccuracy = 1.0;            // ideal contact
             timingRating = 'Perfect';
-        } else if (timingDiff <= Config.timing.earlyLate) {
+        } else if (timingDiff <= Config.timing.earlyLate * diffSettings.timingWindowMult) {
             timingAccuracy = 0.75;           // slightly early or late
             timingRating = contactY > idealY ? 'Early' : 'Late';
-        } else if (timingDiff <= Config.timing.veryEarlyLate) {
+        } else if (timingDiff <= Config.timing.veryEarlyLate * diffSettings.timingWindowMult) {
             timingAccuracy = 0.45;           // well off timing
             timingRating = contactY > idealY ? 'Very Early' : 'Very Late';
         } else {

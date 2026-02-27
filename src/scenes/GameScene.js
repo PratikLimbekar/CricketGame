@@ -8,7 +8,7 @@ import { FielderSystem } from '../systems/FielderSystem';
 
 const BOWLER_Y = Config.pitch.spawnY - 15;     // Non-striker home Y
 const CX = Config.world.centerX;
-const GUARD_OFFSET = 22; // Batsman stands slightly on the leg side of the stumps (RHB)
+const GUARD_OFFSET = 15; // Batsman stands slightly on the leg side of the stumps (RHB)
 const CREASE_Y = Config.pitch.creaseY - 15;   // Batsman (striker) home Y
 
 export default class GameScene extends Phaser.Scene {
@@ -70,9 +70,9 @@ export default class GameScene extends Phaser.Scene {
         this.batsman.add([padL, padR, body, head]);
 
         // The bat is now positioned at the bottom of the container to swing in an arc
-        this.bat = this.add.rectangle(0, 10, 5, 30, 0x8b4513).setOrigin(0.5, 0).setDepth(6);
+        this.bat = this.add.rectangle(0, 10, 5, 30, 0x8b4513).setOrigin(2, 0).setDepth(6);
         this.batsman.add(this.bat);
-        this.bat.angle = -20; // Default stance angle
+        this.bat.angle = 20; // Default stance angle
 
         // Non-striker
         this.nonStrikerSprite = this.add.container(CX - 18, BOWLER_Y).setDepth(5);
@@ -107,14 +107,25 @@ export default class GameScene extends Phaser.Scene {
         this.events.on('ballPassed', this.handleBallPassed, this);
 
         this.input.keyboard.on('keydown-SPACE', () => {
+            // Always dismiss wicket card first if visible
+            this.events.emit('hideWicketCard');
+
             if (this.gameState === 'READY') this.bowl();
             else if (this.gameState === 'RESOLVED') {
                 if (this.shouldShowScorecard) {
-                    this.showScorecard();
+                    this.showScorecard(this.scoreSystem.isGameOver());
                 } else {
                     this.nextBall();
                 }
-            } else if (this.gameState === 'SCORECARD') this.afterScorecard();
+            } else if (this.gameState === 'SCORECARD') {
+                if (this.scoreSystem.isGameOver()) {
+                    this.scene.restart();
+                } else {
+                    this.afterScorecard();
+                }
+            } else if (this.gameState === 'GAMEOVER') {
+                this.scene.restart();
+            }
         });
 
         this.updateStaminaBar();
@@ -174,7 +185,7 @@ export default class GameScene extends Phaser.Scene {
         this.hasHitBall = true;
         this.executeBatSwing(shotData);
 
-        const ballPos = this.ballSystem.getPostion();
+        const ballPos = this.ballSystem.getPosition();
         const batsmanPos = { x: this.batsman.x, y: this.batsman.y };
         const stamina = this.scoreSystem.striker.stamina;
         const result = this.shotSystem.evaluateShot(ballPos, shotData, batsmanPos, stamina);
@@ -288,7 +299,7 @@ export default class GameScene extends Phaser.Scene {
         this.ballSystem.ball.setVisible(false);
         this.ballSystem.pitchMarker.setVisible(false);
 
-        const sp = this.ballSystem.getPostion();
+        const sp = this.ballSystem.getPosition();
 
         // Ground position trackers (these are the TRUE positions on the ground)
         this.ballGX = sp.x;
@@ -299,7 +310,7 @@ export default class GameScene extends Phaser.Scene {
         this.ballVY = Math.sin(result.trajectory.angle) * speed;
 
         // Z-axis: make velZ depend on trajectory power so stamina visibly changes arc height
-        this.ballHeight = 0;
+        this.ballHeight = sp.z || 0;
         // Airborne: velZ scales with power. 
         // Ground shots (X) now have much lower lift (max 45) to stay grounded.
         this.ballVelZ = result.isAirborne
@@ -309,6 +320,7 @@ export default class GameScene extends Phaser.Scene {
         this.hasBounced = false;
         this.hitStartTime = this.time.now; // Track time to calculate runs accurately
         this.targetRuns = -1; // Determined when ball is fielded/stops
+        this.lastShotAngle = result.trajectory.angle; // Store for Wagon Wheel
 
         // Shadow stays on the ground plane
         this.ballShadow = this.add.ellipse(sp.x, sp.y, 18, 9, 0x000000, 0.5).setDepth(3);
@@ -336,9 +348,11 @@ export default class GameScene extends Phaser.Scene {
     handleBallPassed() {
         if (this.gameState !== 'BOWLING') return;
         if (!this.hasHitBall) {
-            const bp = this.ballSystem.getPostion();
+            const bp = this.ballSystem.getPosition();
             const hitsStumps = Math.abs(bp.x - CX) <= 7.5 + Config.ball.radius;
-            if (hitsStumps) {
+            const belowStumps = bp.z <= Config.physics.stumpsHeight;
+
+            if (hitsStumps && belowStumps) {
                 this.handleWicket('BOWLED');
             } else {
                 this.scoreSystem.recordBall(0);
@@ -354,8 +368,13 @@ export default class GameScene extends Phaser.Scene {
     handleWicket(reason) {
         this._cleanupBall();
         this.gameState = 'RESOLVED';
-        this.isBallWicket = true; // Flag to prevent 'Over Completed' from overwriting OUT
-        this.scoreSystem.recordBall(0, true);
+        this.isBallWicket = true;
+
+        // Snap stats BEFORE rotation
+        const dismissed = { ...this.scoreSystem.striker };
+        this.scoreSystem.recordBall(0, true, null, this.lastShotAngle);
+
+        this.events.emit('showWicketCard', dismissed, reason);
         this.events.emit('showOverlay', `OUT!\n${reason}`, -1);
         this._resetSprites();
         this.resolveEndBall();
@@ -411,15 +430,6 @@ export default class GameScene extends Phaser.Scene {
                     throwBall.destroy();
                     throwShadow.destroy();
                     this.events.emit('updateUI');
-
-                    // AI Field Adjustment: check every few balls
-                    if (this.scoreSystem.ballsInOver % 2 === 0) {
-                        this.fielderSystem.adjustFieldBasedOnHistory(this.scoreSystem.shotHistory, this.scoreSystem.overs);
-                        // Visually update the minimap immediately after the field adjustment
-                        const currentBallPos = this.hitBallObj ? { x: this.ballGX, y: this.ballGY } : null;
-                        this.events.emit('updateMinimap', currentBallPos);
-                    }
-
                     onComplete();
                 }
             }
@@ -454,13 +464,21 @@ export default class GameScene extends Phaser.Scene {
         this.events.emit('updateUI');
         this._cleanupBall();
 
+        // Milestone Check
+        if (this.scoreSystem.lastMilestoneBatsman) {
+            const b = this.scoreSystem.lastMilestoneBatsman;
+            this.events.emit('showMilestone', b);
+            this.scoreSystem.lastMilestoneBatsman = null;
+        }
+
         this.cameras.main.startFollow(this.pitchAnchor, true, 0.1, 0.1);
         this.cameras.main.zoomTo(0.85, 800, 'Sine.easeInOut');
 
         if (this.scoreSystem.isGameOver()) {
+            this.shouldShowScorecard = true;
             const msg = this.scoreSystem.isGameWon() ? 'YOU WIN! 🏆' : 'MATCH OVER';
-            this.events.emit('showOverlay', msg, -1);
-            this.gameState = 'GAMEOVER';
+            this.events.emit('showOverlay', msg + '\nPress Space for Scorecard', -1);
+            this.gameState = 'RESOLVED'; // Keep it resolved so SPACE can trigger scorecard
             return;
         }
 
@@ -493,21 +511,28 @@ export default class GameScene extends Phaser.Scene {
             this.events.emit('showOverlay', 'Dot Ball', 1000);
         }
 
-        this.scoreSystem.recordBall(this.targetRuns, false, shotSide);
+        this.scoreSystem.recordBall(this.targetRuns, false, shotSide, this.lastShotAngle);
         this.resolveEndBall();
     }
 
-    showScorecard() {
+    showScorecard(isFinal = false) {
         this.shouldShowScorecard = false;
         this.scoreSystem.overJustCompleted = false;
         this.gameState = 'SCORECARD';
-        const lastOvHistory = this.scoreSystem.overHistory[this.scoreSystem.overHistory.length - 1];
-        this.events.emit('showOverScorecard', lastOvHistory, this.scoreSystem.overs);
+
+        // Use current history if over not finished, else last over
+        const history = this.scoreSystem.ballsInOver > 0
+            ? this.scoreSystem.history
+            : (this.scoreSystem.overHistory[this.scoreSystem.overHistory.length - 1] || []);
+
+        this.events.emit('showOverScorecard', history, this.scoreSystem.overs, isFinal);
     }
 
     afterScorecard() {
         this.events.emit('hideOverScorecard');
-        this.nextBall();
+        if (!this.scoreSystem.isGameOver()) {
+            this.nextBall();
+        }
     }
 
     // ─── Next Ball ────────────────────────────────────────────
@@ -572,7 +597,7 @@ export default class GameScene extends Phaser.Scene {
         if (this.ballGY <= 50 || this.ballGY >= Config.world.height - 50) this.ballVY *= -0.5;
 
         // Ground friction: Only apply significant friction when the ball is on the grass
-        const friction = this.ballHeight > 0 ? 0.996 : 0.984; // much less friction in the air
+        const friction = this.ballHeight > 0 ? 0.994 : 0.984; // much less friction in the air
         this.ballVX *= friction;
         this.ballVY *= friction;
 
@@ -628,6 +653,8 @@ export default class GameScene extends Phaser.Scene {
                 // Clear original ball visuals as it's now in fielder's hands
                 if (this.hitBallObj) this.hitBallObj.setVisible(false);
                 if (this.ballShadow) this.ballShadow.setVisible(false);
+                // Feed AI fielding heat-map with where the ball was fielded
+                this.fielderSystem.onBallLanded(this.ballGX, this.ballGY, this.scoreSystem.overs);
 
                 const dist = Phaser.Math.Distance.Between(this.ballGX, this.ballGY, CX, Config.world.centerY);
                 const throwTime = (dist / 650); // seconds
@@ -648,10 +675,11 @@ export default class GameScene extends Phaser.Scene {
         // ── Boundary check ──
         const dist = Phaser.Math.Distance.Between(this.ballGX, this.ballGY, CX, Config.world.centerY);
         if (dist >= Config.pitch.boundaryRadius) {
-            // 6 runs only if the ball has never touched the ground and is still airborne when crossing
             const runs = (!this.hasBounced && this.ballIsAirborne) ? 6 : 4;
             const shotSide = this.ballGX > CX + 50 ? 'OFF' : (this.ballGX < CX - 25 ? 'LEG' : null);
             this.events.emit('showOverlay', `+${runs} RUNS!`, Config.fielder.messageDuration);
+            // Feed AI fielding heat-map
+            this.fielderSystem.onBallLanded(this.ballGX, this.ballGY, this.scoreSystem.overs);
             this.scoreSystem.recordBall(runs, false, shotSide);
             this._cleanupBall();
             this.resolveEndBall();
@@ -663,6 +691,8 @@ export default class GameScene extends Phaser.Scene {
             this.isThrowing = true;
             if (this.hitBallObj) this.hitBallObj.setVisible(false);
             if (this.ballShadow) this.ballShadow.setVisible(false);
+            // Feed AI fielding heat-map with where the ball stopped
+            this.fielderSystem.onBallLanded(this.ballGX, this.ballGY, this.scoreSystem.overs);
 
             const dist = Phaser.Math.Distance.Between(this.ballGX, this.ballGY, CX, Config.world.centerY);
             const throwTime = (dist / 650);
@@ -677,7 +707,7 @@ export default class GameScene extends Phaser.Scene {
         }
 
         // ── Start Running Trigger ──
-        if (!this.isRunning && dist > 150) {
+        if (!this.isRunning && dist > 170) {
             this.isRunning = true;
             this.runnerProgress = 0;
             this.runsAttempted = 0;

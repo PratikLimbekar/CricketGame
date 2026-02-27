@@ -14,30 +14,33 @@ export const Config = {
         width: 80,
         height: 400,
         color: '#e2c695',
-        creaseY: 880,     // Pushed down slightly for more batsman space
+        creaseY: 880,
         stumpsY: 850,
-        spawnY: 1250,     // Pushed back bowler end
-        infieldRadius: 520, // Increased from 400 (matches 30 yards better in scale)
-        boundaryRadius: 950
+        spawnY: 1250,
+        infieldRadius: 520,
+        boundaryRadius: 950,
+        // fieldCentreY: the visual and logical pivot point — must equal world.centerY
+        // Both the boundary circle draw and the Distance check in GameScene use this.
+        get fieldCentreY() { return Config.world.centerY; }
     },
     batsman: {
         width: 20,
-        reach: 50,        // Slightly increased reach
+        reach: 50,
     },
     fielder: {
         radius: 60,
         speed: 300,
-        catchRadius: 18,      // Reduced for more realistic reach
+        catchRadius: 18,
         groundHeight: 12,
-        maxCatchHeight: 85,   // Lower reach makes it easier to clear fielders with lofted shots
+        maxCatchHeight: 85,
         messageDuration: 3000,
         shortMessageDuration: 2500
     },
     ball: {
         radius: 6,
         color: 0xee2222,
-        fastSpeedRange: { min: 380, max: 620 }, // Reduced (was 400-700)
-        spinSpeedRange: { min: 270, max: 430 }, // Adjusted (was base * 0.7)
+        fastSpeedRange: { min: 380, max: 620 },
+        spinSpeedRange: { min: 270, max: 430 },
         bounceFactor: 1,
         visualBounceScale: 2
     },
@@ -56,6 +59,12 @@ export const Config = {
         ballsPerOver: 6,
         powerplayOvers: 6
     },
+    physics: {
+        gravity: 630,
+        ballRestitution: 0.45,
+        bowlerReleaseHeight: 100,
+        stumpsHeight: 42
+    },
     squad: [
         { id: 1, name: 'Rohit Sharma' },
         { id: 2, name: 'Yashasvi Jaiswal' },
@@ -69,178 +78,34 @@ export const Config = {
         { id: 10, name: 'Jasprit Bumrah' },
         { id: 11, name: 'Mohammed Siraj' }
     ],
-    fielding: {
-        presets: {
-            // --- POWERPLAY (6 fielders must be inside) ---
-            powerplay_attacking: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: '1st Slip', x: 1060, y: 765, isDeep: false },
-                { name: '2nd Slip', x: 1100, y: 775, isDeep: false },
-                { name: 'Gully', x: 1180, y: 820, isDeep: false },
-                { name: 'Point', x: 1380, y: 880, isDeep: false },
-                { name: 'Cover', x: 1250, y: 1050, isDeep: false },
-                { name: 'Mid Off', x: 1120, y: 1200, isDeep: false },
-                { name: 'Mid On', x: 880, y: 1200, isDeep: false },
-                { name: 'Fine Leg', x: 650, y: 350, isDeep: true }
-            ],
-            powerplay_off_trap: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Point', x: 1400, y: 880, isDeep: false },
-                { name: 'Cover Point', x: 1350, y: 980, isDeep: false },
-                { name: 'Extra Cover', x: 1250, y: 1080, isDeep: false },
-                { name: 'Mid Off', x: 1150, y: 1180, isDeep: false },
-                { name: 'Mid On', x: 850, y: 1150, isDeep: false },
-                { name: 'Square Leg', x: 650, y: 900, isDeep: false },
-                { name: 'Third Man', x: 1450, y: 350, isDeep: true },
-                { name: 'Fine Leg', x: 650, y: 350, isDeep: true }
-            ],
-            powerplay_leg_trap: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Short Leg', x: 920, y: 820, isDeep: false },
-                { name: 'Square Leg', x: 650, y: 880, isDeep: false },
-                { name: 'Mid Wicket', x: 750, y: 1050, isDeep: false },
-                { name: 'Mid On', x: 880, y: 1200, isDeep: false },
-                { name: 'Mid Off', x: 1120, y: 1200, isDeep: false },
-                { name: 'Point', x: 1380, y: 880, isDeep: false },
-                { name: 'Deep Square Leg', x: 250, y: 880, isDeep: true },
-                { name: 'Fine Leg', x: 650, y: 350, isDeep: true }
-            ],
-            powerplay_balanced: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Point', x: 1400, y: 880, isDeep: false },
-                { name: 'Cover', x: 1300, y: 1050, isDeep: false },
-                { name: 'Mid Off', x: 1150, y: 1180, isDeep: false },
-                { name: 'Mid On', x: 850, y: 1180, isDeep: false },
-                { name: 'Square Leg', x: 600, y: 880, isDeep: false },
-                { name: 'Fine Leg', x: 650, y: 350, isDeep: true },
-                { name: 'Deep Mid Wicket', x: 400, y: 1400, isDeep: true },
-                { name: 'Mid Wicket', x: 720, y: 1000, isDeep: false }
-            ],
-            powerplay_ring: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Point', x: 1450, y: 880, isDeep: false },
-                { name: 'Cover', x: 1350, y: 1050, isDeep: false },
-                { name: 'Extra Cover', x: 1200, y: 1150, isDeep: false },
-                { name: 'Mid Off', x: 1100, y: 1200, isDeep: false },
-                { name: 'Mid On', x: 900, y: 1200, isDeep: false },
-                { name: 'Mid Wicket', x: 700, y: 1150, isDeep: false },
-                { name: 'Square Leg', x: 550, y: 880, isDeep: false },
-                { name: 'Third Man', x: 1450, y: 400, isDeep: true }
-            ],
+    // AI-driven adaptive fielding: no presets needed.
+    // FielderSystem.js manages positions dynamically via heat-map.
+    fielding: {},
 
-            // --- MIDDLE OVERS (4 fielders outside) ---
-            middle_standard: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Point', x: 1450, y: 880, isDeep: false },
-                { name: 'Cover', x: 1300, y: 1050, isDeep: false },
-                { name: 'Mid Off', x: 1150, y: 1150, isDeep: false },
-                { name: 'Mid On', x: 850, y: 1150, isDeep: false },
-                { name: 'Long On', x: 900, y: 1850, isDeep: true },
-                { name: 'Long Off', x: 1100, y: 1850, isDeep: true },
-                { name: 'Deep Mid Wicket', x: 350, y: 1400, isDeep: true },
-                { name: 'Third Man', x: 1400, y: 400, isDeep: true }
-            ],
-            middle_off_heavy: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Point', x: 1400, y: 880, isDeep: false },
-                { name: 'Cover', x: 1300, y: 1050, isDeep: false },
-                { name: 'Mid Off', x: 1150, y: 1150, isDeep: false },
-                { name: 'Long Off', x: 1200, y: 1850, isDeep: true },
-                { name: 'Deep Point', x: 1800, y: 880, isDeep: true },
-                { name: 'Deep Cover', x: 1650, y: 1300, isDeep: true },
-                { name: 'Third Man', x: 1350, y: 350, isDeep: true },
-                { name: 'Mid On', x: 880, y: 1150, isDeep: false }
-            ],
-            middle_leg_heavy: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Square Leg', x: 600, y: 880, isDeep: false },
-                { name: 'Mid Wicket', x: 750, y: 1050, isDeep: false },
-                { name: 'Mid On', x: 850, y: 1150, isDeep: false },
-                { name: 'Long On', x: 800, y: 1850, isDeep: true },
-                { name: 'Deep Mid Wicket', x: 350, y: 1500, isDeep: true },
-                { name: 'Deep Square Leg', x: 250, y: 900, isDeep: true },
-                { name: 'Fine Leg', x: 700, y: 350, isDeep: true },
-                { name: 'Mid Off', x: 1120, y: 1150, isDeep: false }
-            ],
-            middle_attacking_spin: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Slip', x: 1070, y: 770, isDeep: false },
-                { name: 'Silly Mid Off', x: 1080, y: 950, isDeep: false },
-                { name: 'Silly Mid On', x: 920, y: 950, isDeep: false },
-                { name: 'Point', x: 1400, y: 880, isDeep: false },
-                { name: 'Long On', x: 900, y: 1850, isDeep: true },
-                { name: 'Long Off', x: 1100, y: 1850, isDeep: true },
-                { name: 'Deep Mid Wicket', x: 350, y: 1400, isDeep: true },
-                { name: 'Deep Square Leg', x: 300, y: 800, isDeep: true }
-            ],
-            middle_defensive: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Mid Off', x: 1150, y: 1150, isDeep: false },
-                { name: 'Mid On', x: 850, y: 1150, isDeep: false },
-                { name: 'Deep Point', x: 1750, y: 880, isDeep: true },
-                { name: 'Deep Square Leg', x: 250, y: 880, isDeep: true },
-                { name: 'Long On', x: 900, y: 1850, isDeep: true },
-                { name: 'Long Off', x: 1100, y: 1850, isDeep: true },
-                { name: 'Third Man', x: 1400, y: 400, isDeep: true },
-                { name: 'Fine Leg', x: 600, y: 400, isDeep: true }
-            ],
-
-            // --- DEATH OVERS (5 fielders outside) ---
-            death_standard: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Mid Off', x: 1100, y: 1060, isDeep: false },
-                { name: 'Mid On', x: 900, y: 1060, isDeep: false },
-                { name: 'Long On', x: 850, y: 1850, isDeep: true },
-                { name: 'Long Off', x: 1150, y: 1850, isDeep: true },
-                { name: 'Deep Mid Wicket', x: 400, y: 1550, isDeep: true },
-                { name: 'Deep Point', x: 1700, y: 950, isDeep: true },
-                { name: 'Third Man', x: 1400, y: 350, isDeep: true },
-                { name: 'Deep Square Leg', x: 300, y: 950, isDeep: true }
-            ],
-            death_off_trap: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Extra Cover', x: 1250, y: 1150, isDeep: false },
-                { name: 'Mid Off', x: 1100, y: 1180, isDeep: false },
-                { name: 'Long Off', x: 1150, y: 1880, isDeep: true },
-                { name: 'Deep Cover', x: 1750, y: 1250, isDeep: true },
-                { name: 'Deep Point', x: 1850, y: 880, isDeep: true },
-                { name: 'Deep Extra Cover', x: 1600, y: 1500, isDeep: true },
-                { name: 'Third Man', x: 1400, y: 380, isDeep: true },
-                { name: 'Mid On', x: 880, y: 1120, isDeep: false }
-            ],
-            death_leg_trap: [
-                { name: 'Wicket Keeper', x: 1000, y: 760, isDeep: false },
-                { name: 'Mid Wicket', x: 700, y: 1100, isDeep: false },
-                { name: 'Mid On', x: 880, y: 1150, isDeep: false },
-                { name: 'Long On', x: 850, y: 1880, isDeep: true },
-                { name: 'Deep Mid Wicket', x: 400, y: 1600, isDeep: true },
-                { name: 'Deep Square Leg', x: 250, y: 950, isDeep: true },
-                { name: 'Deep Backward Square', x: 350, y: 700, isDeep: true },
-                { name: 'Fine Leg', x: 700, y: 380, isDeep: true },
-                { name: 'Mid Off', x: 1120, y: 1120, isDeep: false }
-            ],
-            death_wide_yorker: [
-                { name: 'Wicket Keeper', x: 1000, y: 750, isDeep: false },
-                { name: 'Point', x: 1450, y: 880, isDeep: false },
-                { name: 'Cover', x: 1350, y: 1100, isDeep: false },
-                { name: 'Deep Point', x: 1850, y: 880, isDeep: true },
-                { name: 'Deep Cover', x: 1750, y: 1300, isDeep: true },
-                { name: 'Long Off', x: 1150, y: 1880, isDeep: true },
-                { name: 'Long On', x: 850, y: 1880, isDeep: true },
-                { name: 'Deep Mid Wicket', x: 400, y: 1550, isDeep: true },
-                { name: 'Square Leg', x: 550, y: 880, isDeep: false }
-            ],
-            death_yorker_leg: [
-                { name: 'Wicket Keeper', x: 1000, y: 750, isDeep: false },
-                { name: 'Square Leg', x: 550, y: 880, isDeep: false },
-                { name: 'Mid On', x: 880, y: 1150, isDeep: false },
-                { name: 'Deep Square Leg', x: 250, y: 880, isDeep: true },
-                { name: 'Deep Mid Wicket', x: 400, y: 1600, isDeep: true },
-                { name: 'Long On', x: 850, y: 1880, isDeep: true },
-                { name: 'Long Off', x: 1150, y: 1880, isDeep: true },
-                { name: 'Fine Leg', x: 650, y: 350, isDeep: true },
-                { name: 'Point', x: 1400, y: 880, isDeep: false }
-            ]
+    difficulty: {
+        current: 'easy',
+        levels: {
+            easy: {
+                ballSpeedMult: 0.85,
+                timingWindowMult: 1.3,
+                fielderSpeedMult: 0.85,
+                riskMult: 0.7
+            },
+            normal: {
+                ballSpeedMult: 1.0,
+                timingWindowMult: 1.0,
+                fielderSpeedMult: 1.0,
+                riskMult: 1.0
+            },
+            hard: {
+                ballSpeedMult: 1.15,
+                timingWindowMult: 0.8,
+                fielderSpeedMult: 1.15,
+                riskMult: 1.3
+            }
+        },
+        get currentSettings() {
+            return this.levels[this.current];
         }
     }
 };
