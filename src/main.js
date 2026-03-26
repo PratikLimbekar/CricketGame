@@ -1,4 +1,8 @@
 import Phaser from 'phaser';
+import StartScene from './scenes/StartScene';
+import CareerSaveScene from './scenes/CareerSaveScene';
+import PlayerCreationScene from './scenes/PlayerCreationScene';
+import CareerHubScene from './scenes/CareerHubScene';
 import GameScene from './scenes/GameScene';
 import UIScene from './scenes/UIScene';
 import { Config } from './config';
@@ -9,7 +13,7 @@ const phaserConfig = {
   height: Config.canvas.height,
   parent: 'game-container',
   backgroundColor: Config.canvas.backgroundColor,
-  scene: [GameScene, UIScene],
+  scene: [StartScene, CareerSaveScene, PlayerCreationScene, CareerHubScene, GameScene, UIScene],
   physics: {
     default: 'arcade',
     arcade: { debug: false }

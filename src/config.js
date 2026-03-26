@@ -1,7 +1,7 @@
 export const Config = {
     canvas: {
-        width: 800,
-        height: 600,
+        width: 1024,
+        height: 768,
         backgroundColor: '#4CAF50'
     },
     world: {
@@ -28,7 +28,7 @@ export const Config = {
         reach: 50,
     },
     fielder: {
-        radius: 60,
+        radius: 40,
         speed: 300,
         catchRadius: 18,
         groundHeight: 12,
@@ -50,14 +50,15 @@ export const Config = {
         veryEarlyLate: 0.25
     },
     shots: {
-        defense: { power: 0.4, elevation: 0, risk: 0.01 },
-        ground: { power: 1, elevation: 0.2, risk: 0.05 },
+        defense: { power: 0.6, elevation: 0.05, risk: 0.01 },
+        ground: { power: 1, elevation: 0.2, risk: 0.07 },
         lofted: { power: 1.6, elevation: 1, risk: 0.3 }
     },
     game: {
         maxOvers: 20,
         ballsPerOver: 6,
-        powerplayOvers: 6
+        powerplayOvers: 6,
+        globalFont: '"Inter", sans-serif'
     },
     physics: {
         gravity: 630,
@@ -78,12 +79,26 @@ export const Config = {
         { id: 10, name: 'Jasprit Bumrah' },
         { id: 11, name: 'Mohammed Siraj' }
     ],
+    battingStyles: {
+        'Slogger': { hitting: 60, power: 100, defense: 40, running: 40 },
+        'Finesse': { hitting: 90, power: 60, defense: 50, running: 50 },
+        'Patient': { hitting: 50, power: 40, defense: 100, running: 100 },
+        'Balanced': { hitting: 65, power: 65, defense: 65, running: 65 }
+    },
+    countries: [
+        { name: 'India', color: 0x1a73e8 },
+        { name: 'Australia', color: 0xfcd116 },
+        { name: 'Pakistan', color: 0x006600 },
+        { name: 'England', color: 0x66ccff },
+        { name: 'South Africa', color: 0x007749 },
+        { name: 'New Zealand', color: 0x000000 }
+    ],
     // AI-driven adaptive fielding: no presets needed.
     // FielderSystem.js manages positions dynamically via heat-map.
     fielding: {},
 
     difficulty: {
-        current: 'easy',
+        current: 'hard',
         levels: {
             easy: {
                 ballSpeedMult: 0.85,
@@ -98,7 +113,7 @@ export const Config = {
                 riskMult: 1.0
             },
             hard: {
-                ballSpeedMult: 1.15,
+                ballSpeedMult: 1.10,
                 timingWindowMult: 0.8,
                 fielderSpeedMult: 1.15,
                 riskMult: 1.3

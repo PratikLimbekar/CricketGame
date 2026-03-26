@@ -5,6 +5,7 @@ import { InputSystem } from '../systems/InputSystem';
 import { ShotSystem } from '../systems/ShotSystem';
 import { ScoreSystem } from '../systems/ScoreSystem';
 import { FielderSystem } from '../systems/FielderSystem';
+import { StorageSystem } from '../systems/StorageSystem';
 
 const BOWLER_Y = Config.pitch.spawnY - 15;     // Non-striker home Y
 const CX = Config.world.centerX;
@@ -17,7 +18,6 @@ export default class GameScene extends Phaser.Scene {
         this.ballSystem = new BallSystem(this);
         this.inputSystem = new InputSystem(this);
         this.shotSystem = new ShotSystem(this);
-        this.scoreSystem = new ScoreSystem();
         this.fielderSystem = new FielderSystem(this);
 
         this.gameState = 'READY';
@@ -43,6 +43,21 @@ export default class GameScene extends Phaser.Scene {
         this._lastBowlerOver = -1;
     }
 
+    init(data) {
+        this.gameMode = data.mode || 'quick';
+        this.slotIndex = data.slotIndex;
+        this.saveData = data.saveData;
+        this.opponent = data.opponent;
+        this.userIndex = data.userIndex !== undefined ? data.userIndex : -1;
+
+        this.myColor = 0x1a73e8; // India blue
+        this.theirColor = 0xfcd116; // Aus yellow
+        if (this.gameMode === 'career' && this.saveData && this.opponent) {
+            this.myColor = typeof this.saveData.country.color === 'string' ? parseInt(this.saveData.country.color.replace('#', '0x')) : this.saveData.country.color;
+            this.theirColor = typeof this.opponent.color === 'string' ? parseInt(this.opponent.color.replace('#', '0x')) : this.opponent.color;
+        }
+    }
+
     create() {
         this.physics.world.setBounds(0, 0, Config.world.width, Config.world.height);
 
@@ -63,7 +78,7 @@ export default class GameScene extends Phaser.Scene {
 
         // Striker (Modern Graphic)
         this.batsman = this.add.container(CX + GUARD_OFFSET, CREASE_Y).setDepth(5);
-        const body = this.add.rectangle(0, 0, 24, 32, 0x1a73e8, 1).setStrokeStyle(2, 0xffffff);
+        const body = this.add.rectangle(0, 0, 24, 32, this.myColor, 1).setStrokeStyle(2, 0xffffff);
         const head = this.add.circle(0, -22, 10, 0xffcc99).setStrokeStyle(1, 0x000000);
         const padL = this.add.rectangle(-8, 16, 8, 20, 0xffffff).setStrokeStyle(1, 0xcccccc);
         const padR = this.add.rectangle(8, 16, 8, 20, 0xffffff).setStrokeStyle(1, 0xcccccc);
@@ -76,7 +91,7 @@ export default class GameScene extends Phaser.Scene {
 
         // Non-striker
         this.nonStrikerSprite = this.add.container(CX - 18, BOWLER_Y).setDepth(5);
-        const nsBody = this.add.rectangle(0, 0, 22, 30, 0xe67e22, 1).setStrokeStyle(2, 0xffffff);
+        const nsBody = this.add.rectangle(0, 0, 22, 30, this.myColor, 1).setStrokeStyle(2, 0xffffff);
         const nsHead = this.add.circle(0, -20, 9, 0xffcc99).setStrokeStyle(1, 0x000000);
         this.nonStrikerSprite.add([nsBody, nsHead]);
 
@@ -92,9 +107,10 @@ export default class GameScene extends Phaser.Scene {
         this.cameras.main.startFollow(this.pitchAnchor, true, 0.08, 0.08);
 
         // Init systems
+        this.scoreSystem = new ScoreSystem(this.gameMode, this.userIndex, this.saveData);
         this.ballSystem.create();
         this.inputSystem.create();
-        this.fielderSystem.create();
+        this.fielderSystem.create(this.theirColor);
 
         // Launch UI overlay
         this.scene.launch('UIScene', {
@@ -107,29 +123,46 @@ export default class GameScene extends Phaser.Scene {
         this.events.on('ballPassed', this.handleBallPassed, this);
 
         this.input.keyboard.on('keydown-SPACE', () => {
+            if (this.gameState === 'SIMULATING' || this.isSimulatingPartner) return;
+
             // Always dismiss wicket card first if visible
             this.events.emit('hideWicketCard');
 
-            if (this.gameState === 'READY') this.bowl();
-            else if (this.gameState === 'RESOLVED') {
+            if (this.gameState === 'READY') {
+                if (this.isSimulatingPartner) return; // Prevent space spam during this
+                // Determine if user is batting
+                const isUserBatting = this.scoreSystem.striker && this.scoreSystem.striker.isUser;
+                if (isUserBatting || this.gameMode !== 'career') {
+                    this.bowl();
+                }
+            } else if (this.gameState === 'MILESTONE') {
+                const ui = this.scene.get('UIScene');
+                if (ui) ui.dismissMilestone();
+            } else if (this.gameState === 'RESOLVED') {
+                if (this.isSimulatingPartner) return;
+
                 if (this.shouldShowScorecard) {
                     this.showScorecard(this.scoreSystem.isGameOver());
                 } else {
-                    this.nextBall();
+                    const isUserBatting = this.scoreSystem.striker && this.scoreSystem.striker.isUser;
+                    if (isUserBatting) {
+                        this.nextBall();
+                    }
                 }
             } else if (this.gameState === 'SCORECARD') {
                 if (this.scoreSystem.isGameOver()) {
-                    this.scene.restart();
+                    this.showFinalResult();
                 } else {
                     this.afterScorecard();
                 }
             } else if (this.gameState === 'GAMEOVER') {
-                this.scene.restart();
+                this.returnToHub();
             }
         });
 
         this.updateStaminaBar();
         this.events.emit('showOverlay', 'Press Space to Bowl', -1);
+        this.checkCareerAutomation();
     }
 
     // ─── Stamina Bar ───────────────────────────────────────────
@@ -156,11 +189,11 @@ export default class GameScene extends Phaser.Scene {
     // ─── Bowl ──────────────────────────────────────────────────
     bowl() {
         this.gameState = 'BOWLING';
-        this.events.emit('showOverlay', '', 0);
+        this.events.emit('clearOverlay');
 
         const speedBump = this.scoreSystem.overs * 12;
         const bowlerType = this._getBowlerType();
-        this.events.emit('showOverlay', `${bowlerType} Bowler`, 1200);
+        this.events.emit('updateUI');
 
         // Unified zoom level (1.1) for both bowler types
         this.cameras.main.zoomTo(1.1, 1000, 'Sine.easeInOut');
@@ -188,7 +221,7 @@ export default class GameScene extends Phaser.Scene {
         const ballPos = this.ballSystem.getPosition();
         const batsmanPos = { x: this.batsman.x, y: this.batsman.y };
         const stamina = this.scoreSystem.striker.stamina;
-        const result = this.shotSystem.evaluateShot(ballPos, shotData, batsmanPos, stamina);
+        const result = this.shotSystem.evaluateShot(ballPos, shotData, batsmanPos, stamina, this.scoreSystem.striker.stats);
 
         this.scoreSystem.striker.stamina = Phaser.Math.Clamp(stamina + result.staminaChange, 0, 100);
         this.updateStaminaBar();
@@ -287,9 +320,9 @@ export default class GameScene extends Phaser.Scene {
 
     showFeedbackText(text, color) {
         const t = this.add.text(this.batsman.x, this.batsman.y - 60, text, {
-            fontSize: '28px', fill: color, fontStyle: 'bold', stroke: '#000', strokeThickness: 5
+            fontSize: '20px', fill: color, fontStyle: 'bold', stroke: '#000', strokeThickness: 4
         }).setOrigin(0.5).setDepth(20);
-        this.tweens.add({ targets: t, y: t.y - 80, alpha: 0, duration: 1200, ease: 'Power2', onComplete: () => t.destroy() });
+        this.tweens.add({ targets: t, y: t.y - 60, alpha: 0, duration: 800, ease: 'Power2', onComplete: () => t.destroy() });
     }
 
     // ─── Hit Ball (Z-axis) ─────────────────────────────────────
@@ -456,8 +489,10 @@ export default class GameScene extends Phaser.Scene {
 
     // ─── Resolve end of ball ───────────────────────────────────
     resolveEndBall() {
+        const wasSimulating = this.gameState === 'SIMULATING';
         this.gameState = 'RESOLVED';
         this.isRunning = false;
+        this.isSimulatingPartner = false;
         this.runnerProgress = 0;
         this.events.emit('updateRunnerPiP', 0, false);
         this._resetSprites();
@@ -467,28 +502,61 @@ export default class GameScene extends Phaser.Scene {
         // Milestone Check
         if (this.scoreSystem.lastMilestoneBatsman) {
             const b = this.scoreSystem.lastMilestoneBatsman;
-            this.events.emit('showMilestone', b);
+            if (b.isUser) {
+                this.events.emit('showMilestone', b);
+            } else {
+                this.events.emit('showOverlay', `${b.name} crossed ${b.lastMilestone}!`, 2500);
+            }
             this.scoreSystem.lastMilestoneBatsman = null;
         }
 
         this.cameras.main.startFollow(this.pitchAnchor, true, 0.1, 0.1);
         this.cameras.main.zoomTo(0.85, 800, 'Sine.easeInOut');
 
+        if (wasSimulating) {
+            // While fast forwarding, do NOT show the normal over complete UI
+            if (this.scoreSystem.isGameOver()) {
+                this.shouldShowScorecard = true;
+                const won = this.scoreSystem.isGameWon();
+                const msg = won ? 'You Win! 🏆' : 'Match Over';
+                this.events.emit('showOverlay', msg + '\nPress Space For Summary', -1);
+            }
+            return;
+        }
+
         if (this.scoreSystem.isGameOver()) {
             this.shouldShowScorecard = true;
-            const msg = this.scoreSystem.isGameWon() ? 'YOU WIN! 🏆' : 'MATCH OVER';
-            this.events.emit('showOverlay', msg + '\nPress Space for Scorecard', -1);
+            const won = this.scoreSystem.isGameWon();
+            const msg = won ? 'You Win! 🏆' : 'Match Over';
+            this.events.emit('showOverlay', msg + '\nPress Space For Summary', -1);
             this.gameState = 'RESOLVED'; // Keep it resolved so SPACE can trigger scorecard
             return;
         }
 
         if (this.scoreSystem.overJustCompleted) {
             this.shouldShowScorecard = true;
-            // Only show Over Completed if it's not a Wicket (to prevent overwriting OUT message)
-            // If it IS a wicket, we let the OUT message stay until scorecard opens
             if (!this.isBallWicket) {
-                this.events.emit('showOverlay', 'Over Completed\nPress Space for Summary', -1);
+                this.events.emit('showOverlay', 'Over Completed\nPress Space For Summary', -1);
             }
+        }
+
+        // Auto Advance / Prompt Next Ball logic
+        if (!this.shouldShowScorecard && this.gameMode === 'career') {
+            const isUserBatting = this.scoreSystem.striker && this.scoreSystem.striker.isUser;
+            if (!isUserBatting) {
+                // If user isn't striker, simulate next ball immediately (or fast forward deals with it)
+                this.time.delayedCall(800, () => {
+                    if (this.gameState === 'RESOLVED') this.nextBall();
+                });
+            } else {
+                this.time.delayedCall(1200, () => {
+                    if (this.gameState === 'RESOLVED') this.events.emit('showOverlay', 'Press Space To Continue', -1);
+                });
+            }
+        } else if (!this.shouldShowScorecard) {
+            this.time.delayedCall(1200, () => {
+                if (this.gameState === 'RESOLVED') this.events.emit('showOverlay', 'Press Space To Continue', -1);
+            });
         }
     }
 
@@ -518,6 +586,7 @@ export default class GameScene extends Phaser.Scene {
     showScorecard(isFinal = false) {
         this.shouldShowScorecard = false;
         this.scoreSystem.overJustCompleted = false;
+        this.isSimulatingPartner = false; // Reset to allow space input on scorecard
         this.gameState = 'SCORECARD';
 
         // Use current history if over not finished, else last over
@@ -541,11 +610,20 @@ export default class GameScene extends Phaser.Scene {
         this.isBallWicket = false; // Reset wicket flag for new ball
         this._resetSprites();
         this.gameState = 'READY';
-        this.events.emit('showOverlay', 'Press Space to Bowl', -1);
+
         this.ballSystem.reset();
         this.fielderSystem.resetFielders();
         this.fielderSystem.updateFielders(this.scoreSystem.overs);
         this.events.emit('updateMinimap', null);
+
+        // Ensure simulation/fast-forward overlays are cleared when it's actually user's turn
+        this.events.emit('clearOverlay');
+
+        this.isSimulatingPartner = false; // Reset flag here before checking automation
+        if (this.checkCareerAutomation()) return;
+
+        // If we reach here, it's user's turn
+        this.events.emit('showOverlay', 'Press Space To Start Ball', -1);
     }
 
     // ─── Main Update Loop ─────────────────────────────────────
@@ -557,7 +635,9 @@ export default class GameScene extends Phaser.Scene {
         // ── Automatic Running Simulation ──
         // This must run even if gameState is THROWING to avoid freezing
         if (this.isRunning) {
-            const runSpeed = dt / 2.2;
+            const runStat = this.scoreSystem.striker && this.scoreSystem.striker.stats ? this.scoreSystem.striker.stats.running : 50;
+            const baseRunTime = 2.4 - (runStat / 100) * 0.8;
+            const runSpeed = dt / baseRunTime;
 
             // If we have a target and reached it, or if target is 0, we should return to base progress (0)
             const shouldReturn = (this.targetRuns !== -1 && this.runsAttempted >= this.targetRuns);
@@ -711,6 +791,239 @@ export default class GameScene extends Phaser.Scene {
             this.isRunning = true;
             this.runnerProgress = 0;
             this.runsAttempted = 0;
+        }
+    }
+
+    // ─── Career Mode Automation ───
+
+    checkCareerAutomation() {
+        if (this.gameMode !== 'career') return false;
+
+        const striker = this.scoreSystem.striker;
+        const nonStriker = this.scoreSystem.nonStriker;
+
+        const userIsStriker = striker && striker.isUser;
+        const userIsNonStriker = nonStriker && nonStriker.isUser;
+        const userIsOut = this.saveData && this.scoreSystem.battingCard[this.userIndex] && this.scoreSystem.battingCard[this.userIndex].out;
+        const userIsDNB = this.saveData && this.scoreSystem.battingCard[this.userIndex] && this.scoreSystem.battingCard[this.userIndex].isDNB;
+
+        if (userIsDNB || userIsOut) {
+            // If user just got out, give some breathing room to see the wicket before fast-forwarding
+            const delay = (userIsOut && !this.scoreSystem.isGameOver()) ? 2000 : 0;
+            this.time.delayedCall(delay, () => this.fastForwardMatches());
+            return true;
+        } else if (userIsNonStriker) {
+            this.isSimulatingPartner = true;
+            // Removed persistent "Simulating Partner" message to show ball outcomes instead
+            this.time.delayedCall(300, () => this.simulateSingleBall(true));
+            return true;
+        }
+
+        return false;
+    }
+
+    fastForwardMatches() {
+        this.gameState = 'SIMULATING';
+        this.events.emit('showOverlay', 'Fast Forwarding...', -1);
+
+        let iters = 0;
+        // Batch simulations async to avoid freezing browser completely during large fast-forwards
+        const simulateBatch = () => {
+            for (let i = 0; i < 5; i++) {
+                if (this.scoreSystem.isGameOver()) {
+                    this.events.emit('clearOverlay'); // Clear "Fast Forwarding..."
+                    this.events.emit('updateUI');
+                    this.shouldShowScorecard = true;
+                    this.resolveEndBall();
+                    return;
+                }
+
+                const userCard = this.scoreSystem.battingCard[this.userIndex];
+                if (!userCard.isDNB && !userCard.out) {
+                    // User has arrived at the crease!
+                    this.events.emit('updateUI');
+
+                    if (iters > 0) {
+                        this.shouldShowScorecard = true;
+                        this.showScorecard(false);
+                        this.events.emit('showOverlay', 'You Are Next In!', 2500);
+                    } else {
+                        this.nextBall();
+                    }
+                    return;
+                }
+
+                this.simulateSingleBall(false);
+                iters++;
+            }
+            this.time.delayedCall(16, simulateBatch);
+        };
+        simulateBatch();
+    }
+
+    simulateSingleBall(withDelayAndUI = false) {
+        const format = Config.game.maxOvers || 20;
+
+        // Automation style based on format: 20 vs 50 overs
+        let aggressive = true;
+        if (format === 50) {
+            const oversLeft = Config.game.maxOvers - this.scoreSystem.overs;
+            if (oversLeft > 10) aggressive = false; // More passive in early/middle overs
+        }
+
+        const rand = Math.random() * 100;
+        let outcome = 0;
+
+        if (aggressive) {
+            // T20 / Death Overs 50-over
+            if (rand < 5) outcome = 'W';
+            else if (rand < 35) outcome = 0;
+            else if (rand < 65) outcome = 1;
+            else if (rand < 75) outcome = 2;
+            else if (rand < 90) outcome = 4;
+            else outcome = 6;
+        } else {
+            // Middle overs 50-over
+            if (rand < 3) outcome = 'W';
+            else if (rand < 40) outcome = 0;
+            else if (rand < 80) outcome = 1;
+            else if (rand < 90) outcome = 2;
+            else if (rand < 97) outcome = 4;
+            else outcome = 6;
+        }
+
+        const striker = this.scoreSystem.striker;
+        const msgDuration = this.isSimulatingPartner ? 900 : 1500; // Faster messages for partner simulation
+
+        // Ensure player rotates correctly and UI respects the play
+        if (outcome === 'W') {
+            this.scoreSystem.recordBall(0, true, null);
+            if (withDelayAndUI) this.events.emit('showOverlay', `${striker.name} is OUT!`, msgDuration);
+        } else {
+            this.scoreSystem.recordBall(outcome, false, null);
+            if (withDelayAndUI) {
+                let msg = `${striker.name} scored ${outcome}!`;
+                if (outcome === 4) msg = `${striker.name} hits a FOUR!`;
+                if (outcome === 6) msg = `${striker.name} smashes a SIX!`;
+                if (outcome === 0) msg = `Dot ball for ${striker.name}.`;
+                this.events.emit('showOverlay', msg, msgDuration);
+            }
+        }
+
+        if (withDelayAndUI) {
+            const nextBallDelay = this.isSimulatingPartner ? 350 : 500; // Faster transition for partner simulation
+            this.time.delayedCall(nextBallDelay, () => {
+                if (this.scoreSystem.isGameOver()) {
+                    this.events.emit('updateUI');
+                    this.shouldShowScorecard = true;
+                    this.resolveEndBall();
+                } else if (this.scoreSystem.overJustCompleted) {
+                    this.events.emit('updateUI');
+                    this.showScorecard(false);
+                } else {
+                    this.events.emit('updateUI');
+                    this.nextBall();
+                }
+            });
+        }
+    }
+
+    startMilestoneCelebration() {
+        this.gameState = 'MILESTONE';
+        this.prevGameState = 'RESOLVED';
+
+        // Bat raise animation - alternating sides
+        this.celebrationEvent = this.time.addEvent({
+            delay: 500,
+            callback: () => {
+                const isLeft = this.bat.scaleX > 0;
+                this.tweens.add({
+                    targets: this.bat,
+                    scaleX: isLeft ? -1 : 1,
+                    angle: isLeft ? -75 : 75,
+                    duration: 250,
+                    ease: 'Back.easeOut'
+                });
+            },
+            loop: true
+        });
+    }
+
+    stopMilestoneCelebration() {
+        if (this.celebrationEvent) {
+            this.celebrationEvent.remove();
+            this.celebrationEvent = null;
+        }
+        this.tweens.add({
+            targets: this.bat,
+            angle: 20,
+            scaleX: 1,
+            duration: 300
+        });
+        this.gameState = 'RESOLVED';
+    }
+
+    showFinalResult() {
+        this.gameState = 'GAMEOVER';
+        this.events.emit('showWinLossScreen', this.scoreSystem.isGameWon(), this.scoreSystem.getInningsStats());
+    }
+
+    returnToHub() {
+        this.scene.stop('UIScene'); // Ensure all overlays and UI are closed
+
+        if (this.gameMode === 'career') {
+            // Merge stats into save profile
+            const userMatchStats = this.scoreSystem.battingCard[this.userIndex];
+
+            const cs = this.saveData.career.stats;
+            cs.matchesPlayed = (cs.matchesPlayed || 0) + 1;
+            cs.runs += userMatchStats.score;
+            cs.balls += userMatchStats.balls;
+            cs.fifties += userMatchStats.score >= 50 && userMatchStats.score < 100 ? 1 : 0;
+            cs.hundreds += userMatchStats.score >= 100 ? 1 : 0;
+            cs.sixes += userMatchStats.sixes;
+            if (userMatchStats.score > cs.hs) cs.hs = userMatchStats.score;
+
+            if (userMatchStats.out) {
+                cs.outs = (cs.outs || 0) + 1;
+            }
+            if (!userMatchStats.isDNB) {
+                cs.innings = (cs.innings || 0) + 1;
+            }
+
+            this.saveData.stats = userMatchStats.stats; // Update the user's attributes (reflect milestone bonuses)
+
+            const seriesState = this.saveData.career.seriesState;
+            const ss = seriesState.stats || { runs: 0, balls: 0, fifties: 0, hundreds: 0, innings: 0, outs: 0 };
+            ss.runs += userMatchStats.score;
+            ss.balls += userMatchStats.balls;
+            ss.fifties += userMatchStats.score >= 50 && userMatchStats.score < 100 ? 1 : 0;
+            ss.hundreds += userMatchStats.score >= 100 ? 1 : 0;
+            if (userMatchStats.out) ss.outs += 1;
+            if (!userMatchStats.isDNB) ss.innings += 1;
+            seriesState.stats = ss;
+            const won = this.scoreSystem.isGameWon();
+
+            if (won) {
+                seriesState.won++;
+            } else {
+                seriesState.lost++;
+            }
+
+            seriesState.matchesInSeries++;
+            if (seriesState.matchesInSeries >= 5) {
+                seriesState.matchesInSeries = 0;
+                seriesState.opponentIndex++;
+                seriesState.won = 0;
+                seriesState.lost = 0;
+            }
+
+            this.saveData.career.matchesPlayed++;
+            StorageSystem.saveCareer(this.slotIndex, this.saveData);
+
+            this.scene.start('CareerHubScene', { slotIndex: this.slotIndex, saveData: this.saveData });
+        } else {
+            this.scene.start('StartScene');
         }
     }
 }

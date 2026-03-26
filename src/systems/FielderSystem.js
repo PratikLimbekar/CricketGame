@@ -82,7 +82,8 @@ export class FielderSystem {
         this._currentOver = 0;
     }
 
-    create() {
+    create(fielderColor = 0x1a6bcc) {
+        this.fielderColor = fielderColor;
         this.infieldGraphic = this.scene.add.graphics().setDepth(2);
         this.infieldGraphic.lineStyle(2, 0xffffff, 0.3);
         this.infieldGraphic.strokeCircle(CX, CY, INFIELD_R);
@@ -205,7 +206,7 @@ export class FielderSystem {
 
         ROLES.forEach((role, idx) => {
             const pos = polar(this._targetAngles[idx], this._targetRadii[idx]);
-            const f = this.scene.add.circle(pos.x, pos.y, 9, 0x1a6bcc);
+            const f = this.scene.add.circle(pos.x, pos.y, 9, this.fielderColor);
             f.setStrokeStyle(2, 0xffffff).setDepth(5);
             f.name = role.name;
             f.isDeep = role.deep;

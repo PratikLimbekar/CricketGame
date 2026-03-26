@@ -30,6 +30,7 @@ export class ShotSystem {
      *        - Shot type ('defense'|'ground'|'lofted') and aimed 8-direction vector.
      * @param {{ x: number, y: number }} batsmanPos   - Batsman's current position.
      * @param {number} [currentStamina=100]            - Batsman stamina 0–100.
+     * @param {Object} [stats=null]                    - Batsman stats (hitting, power, defense, running).
      * @returns {{
      *   quality: number,
      *   timingRating: string,
@@ -39,7 +40,10 @@ export class ShotSystem {
      *   staminaChange: number
      * }}
      */
-    evaluateShot(ballPos, shotData, batsmanPos, currentStamina = 100) {
+    evaluateShot(ballPos, shotData, batsmanPos, currentStamina = 100, stats = null) {
+
+        let statMods = { hitting: 50, power: 50, defense: 50, running: 50 };
+        if (stats) statMods = stats;
 
         // ── Timing ──────────────────────────────────────────────────────────────
         // How close the ball Y position is to the ideal contact point (batsman crease).
@@ -88,18 +92,24 @@ export class ShotSystem {
         let timingRating = '';
         const diffSettings = Config.difficulty.currentSettings;
 
-        if (timingDiff <= Config.timing.perfect * diffSettings.timingWindowMult) {
+        const hitMod = 0.5 + (statMods.hitting / 100);
+
+        if (timingDiff <= Config.timing.perfect * diffSettings.timingWindowMult * hitMod) {
             timingAccuracy = 1.0;            // ideal contact
             timingRating = 'Perfect';
-        } else if (timingDiff <= Config.timing.earlyLate * diffSettings.timingWindowMult) {
+        } else if (timingDiff <= Config.timing.earlyLate * diffSettings.timingWindowMult * hitMod) {
             timingAccuracy = 0.75;           // slightly early or late
             timingRating = contactY > idealY ? 'Early' : 'Late';
-        } else if (timingDiff <= Config.timing.veryEarlyLate * diffSettings.timingWindowMult) {
+        } else if (timingDiff <= Config.timing.veryEarlyLate * diffSettings.timingWindowMult * hitMod) {
             timingAccuracy = 0.45;           // well off timing
             timingRating = contactY > idealY ? 'Very Early' : 'Very Late';
         } else {
             timingAccuracy = 0.15;           // terrible timing
             timingRating = 'Too Early/Late';
+        }
+
+        if (statMods.defense > 50) {
+            timingAccuracy = Math.min(1.0, timingAccuracy + (statMods.defense - 50) * 0.002);
         }
 
         // ── Stamina impact ───────────────────────────────────────────────────────
@@ -117,8 +127,8 @@ export class ShotSystem {
         // Stamina cost/gain
         let staminaChange = 0;
         if (shotData.type === 'lofted') staminaChange = -30;
-        else if (shotData.type === 'ground') staminaChange = 0;
-        else if (shotData.type === 'defense') staminaChange = 15;
+        else if (shotData.type === 'ground') staminaChange = -10;
+        else if (shotData.type === 'defense') staminaChange = 20;
 
         // ── Outcome thresholds ──────────────────────────────────────────────────
         if (shotData.type === 'defense') {
@@ -152,7 +162,8 @@ export class ShotSystem {
         // Six Chance Logic: 
         // If stamina is high (>85) and timing is good (>0.85), boost power to ensure it can reach boundary.
         // --- THIS IS THE 1.6x POWER BOOST APPLICATION ---
-        let finalPower = shotQuality * 13;
+        const powerMod = 0.6 + (statMods.power / 100) * 0.8;
+        let finalPower = shotQuality * 13 * powerMod;
         if (shotData.type === 'lofted' && currentStamina > 85 && timingAccuracy > 0.85) {
             // 85% chance of a "Big Six" boost for high stamina/good timing
             if (Math.random() < 0.85) {

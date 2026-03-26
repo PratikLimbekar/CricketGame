@@ -51,15 +51,44 @@ The batting system uses professional 8-directional mapping for a Right-Handed Ba
 
 ---
 
-## 5. Balancing & Physics Tuning
-- **Fielding AI:** Fielders are fast (Speed: 300) and cover a wide area (Radius: 60), but have a narrow catch window (Radius: 18), rewarding precise placement.
-- **Spin Bowling:** Moderate spin factors (0.12 - 0.18) and controlled speeds (270 - 430) provide a tactical challenge for timing.
-- **Timing:** Steep penalty curve (pow 2.8) ensures that only well-timed shots reach the boundary.
-- **AI Fielding Dynamism (v3.0):** 
-    *   **Heat Map Memory:** High interpolation (0.6) ensures the AI reacts to patterns within 2-3 balls.
-    *   **Adaptive Drifting:** Fielders drift laterally towards hot-zones with high sensitivity (0.5 factor) to block gaps.
-    *   **Proactive Boundary Plays:** Reduced thresholds (0.68 in Powerplay, 0.55 in Middle) trigger deep fielding shifts much sooner.
-    *   **Snappy Response:** 700ms movement tweens for more reactive field shifts.
+## 5. Customization & Calibration (Config.js)
+
+Most gameplay balances and UI timings are controlled via `src/config.js`.
+
+### 5.1 UI Message & Notification Durations
+The game uses a global overlay system for match updates (e.g., "Rohit hits a Six!").
+- **Configuration Location:** `Config.fielder` object.
+- **Key Parameters:**
+    *   `messageDuration`: Default **3000ms**. Used for significant match events.
+    *   `shortMessageDuration`: Default **2500ms**. Used for timing feedback (Perfect!, Early!) and ball outcomes.
+- **How to Change:** Increase or decrease these integer values in milliseconds to adjust how long text remains on screen in the `src/config.js` file.
+
+### 5.2 Simulation & Automation Speeds
+Simulation speeds vary based on the context (Partner vs. Fast Forward).
+- **Partner Automation (while user is non-striker):** Transitions are governed by `time.delayedCall` cycles in `GameScene.js`. Currently set to **500ms** to start a ball and **800ms** to resolve an outcome for maximum snappiness.
+- **Fast Forwarding (after user is out):** Batches 5 balls every **16ms** (1 frame) using an asynchronous recursion loop to prevent browser hang. 
+- **Visibility Delay:** A **2000ms** (2 second) buffer is implemented after the user gets out before Fast Forwarding starts, ensuring the "Wicket Card" and "Out!" message are legible.
 
 ---
-*Documentation Version: 3.0 (AI Fielding Dynamism & Difficulty Overhaul)*
+
+## 6. End-Game Flow & Scoring Transitions
+The match concludes through a specific 4-step sequence to ensure all data is captured and displayed:
+
+1.  **Match Over Overlay:** Triggered in `resolveEndBall`. Pauses the game loop.
+2.  **Final Scorecard:** Triggered by `SPACE` input. Shows the full 11-man batting lineup.
+3.  **Result Screen:** Triggered by `SPACE` from the scorecard. Displays the **Win/Loss 🏆** graphic and final match stats.
+4.  **Career Hub Return:** Final `SPACE` input saves all stats to LocalStorage and returns the user to the Career Hub.
+
+---
+
+## 7. Metrics & Balancing Tuning
+- **Fielding AI:** Fielders are fast (Speed: 300) and cover a wide area (Radius: 60), but have a narrow catch window (Radius: 18), rewarding precise placement.
+- **Spin Bowling:** Moderate spin factors (0.12 - 0.18) and controlled speeds (270 - 430).
+- **Timing:** Steep penalty curve (pow 2.8) ensures that only well-timed shots reach the boundary.
+- **AI Fielding Dynamism:** 
+    *   **Heat Map Memory:** Patterns are recognized within 2-3 balls.
+    *   **Adaptive Drifting:** Fielders drift laterally to block common scoring gaps.
+    *   **Boundary Plays:** Aggressive deep fielding shifts based on run-rate.
+
+---
+*Documentation Version: 3.1 (Simulation Logic & Configuration Guide)*

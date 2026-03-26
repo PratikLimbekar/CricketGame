@@ -14,6 +14,8 @@ export class InputSystem {
     }
 
     triggerShot(type) {
+        if (this.scene.gameState !== 'BOWLING' || this.scene.isSimulatingPartner) return;
+
         let dirX = 0;
         let dirY = 0;
 

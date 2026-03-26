@@ -1,14 +1,24 @@
 import { Config } from '../config';
 
 export class ScoreSystem {
-    constructor() {
+    constructor(gameMode = 'quick', userIndex = -1, saveData = null) {
         this.score = 0;
         this.wickets = 0;
         this.overs = 0;
         this.ballsInOver = 0;
 
+        let currentSquad = [...Config.squad];
+        if (gameMode === 'career' && userIndex >= 0 && saveData) {
+            currentSquad[userIndex] = {
+                id: 'USER',
+                name: saveData.name,
+                isUser: true,
+                stats: saveData.stats // { hitting, power, defense, running }
+            };
+        }
+
         // Track all batsmen for the full scorecard
-        this.battingCard = Config.squad.map(player => ({
+        this.battingCard = currentSquad.map(player => ({
             ...player,
             score: 0,
             balls: 0,
@@ -79,7 +89,15 @@ export class ScoreSystem {
             // Milestone Check
             if (batsman.score >= batsman.lastMilestone + 50) {
                 batsman.lastMilestone = Math.floor(batsman.score / 50) * 50;
-                // GameScene will listen for this if we emit or return a flag
+
+                if (batsman.isUser) {
+                    const statsKeys = ['hitting', 'power', 'defense', 'running'];
+                    const randomStat = statsKeys[Math.floor(Math.random() * statsKeys.length)];
+                    const bonus = Math.random() > 0.5 ? 5 : 10;
+                    batsman.stats[randomStat] = Math.min(100, batsman.stats[randomStat] + bonus);
+                    batsman.latestBonus = { stat: randomStat, amount: bonus };
+                }
+
                 this.lastMilestoneBatsman = batsman;
             }
 
